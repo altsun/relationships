@@ -87,6 +87,8 @@ vercel --prod --yes
 **GitHub auto-deploy** is configured via Root Directory = `apps/api` in the Vercel dashboard.  
 `vercel.json` sets `installCommand` to `cd ../.. && pnpm install --frozen-lockfile` so the root lock file is used.
 
+Automatic Git deployments are enabled only for `main` (the production branch) and explicit `preview/<name>` branches, including nested preview branches. Other branches (including Dependabot and ordinary PR branches) do not automatically deploy the Vercel API. Create a branch under `preview/` when an API preview is needed. GitHub Actions checks still run for pull requests and pushes to `main`. This policy does not change manual deployments or Cloudflare Pages. Existing branches must contain the updated API configuration to use this policy.
+
 Required Vercel env vars: `DATABASE_URL`, `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `WEB_ORIGIN`.
 
 ### Web — Cloudflare Pages

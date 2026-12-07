@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { useAuth } from "@clerk/clerk-react";
-import { Pencil, Trash2, Archive, Phone, Facebook } from "lucide-react";
+import { Pencil, Trash2, Archive, Phone, Globe } from "lucide-react";
 import Layout from "@/components/Layout";
 import { CategoryBadge } from "@/components/CategoryBadge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -102,11 +102,11 @@ export default function ContactDetailPage() {
                   {contact.facebook && (
                     /^https?:\/\//i.test(contact.facebook) ? (
                       <a href={contact.facebook} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-primary text-sm hover:underline">
-                        <Facebook size={14} /> Facebook
+                        <Globe size={14} aria-hidden="true" /> Facebook
                       </a>
                     ) : (
                       <span className="flex items-center gap-1.5 text-sm">
-                        <Facebook size={14} /> {contact.facebook}
+                        <Globe size={14} aria-hidden="true" /> {contact.facebook}
                       </span>
                     )
                   )}

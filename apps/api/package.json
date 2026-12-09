@@ -16,7 +16,7 @@
     "@neondatabase/serverless": "^0.10.4",
     "@types/ws": "^8.18.2",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.13.19",
+    "hono": "^4.13.23",
     "ws": "^8.23.1"
   },
   "devDependencies": {

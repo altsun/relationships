@@ -9,7 +9,7 @@ const { Hono } = require("hono");
 process.env.DATABASE_URL = "postgresql://test:test@127.0.0.1/test";
 
 const schema = require("../src/db/schema.ts");
-const { requireAuth } = require("../src/middleware/auth.ts");
+const { clerkMiddleware, requireAuth } = require("../src/middleware/auth.ts");
 const contactsRoute = require("../src/routes/contacts.ts").default;
 
 const alice = "fixture_alice";
@@ -48,7 +48,9 @@ test("contact reads enforce category ownership in PostgreSQL", async (t) => {
 
   const originalFetch = neonConfig.fetchFunction;
   t.after(() => { neonConfig.fetchFunction = originalFetch; });
+  let queryCount = 0;
   neonConfig.fetchFunction = async (_url, options) => {
+    queryCount++;
     const { query, params } = JSON.parse(options.body);
     const { fields, rows } = await postgres.query(query, params, { rowMode: "array" });
 
@@ -64,10 +66,18 @@ test("contact reads enforce category ownership in PostgreSQL", async (t) => {
   };
 
   const app = new Hono();
-  app.use("/api/*", async (c, next) => {
-    c.set("clerkAuth", { userId: alice });
-    await next();
-  });
+  let currentUser = alice;
+  const client = {
+    async authenticateRequest(_request, options) {
+      assert.equal(options.acceptsToken, "session_token");
+      return {
+        status: currentUser ? "signed-in" : "signed-out",
+        headers: new Headers(),
+        toAuth: () => ({ tokenType: "session_token", isAuthenticated: Boolean(currentUser), userId: currentUser }),
+      };
+    },
+  };
+  app.use("/api/*", clerkMiddleware(client));
   app.use("/api/*", requireAuth);
   app.route("/api/contacts", contactsRoute);
 
@@ -91,6 +101,24 @@ test("contact reads enforce category ownership in PostgreSQL", async (t) => {
       assert.deepEqual(Array.isArray(expected) ? body.map(contactSummary) : contactSummary(body), expected);
     });
   }
+
+  await t.test("anonymous request never reaches PostgreSQL; session identity stays request-local", async () => {
+    const before = queryCount;
+    currentUser = null;
+    try {
+      const denied = await app.request("/api/contacts");
+      assert.equal(denied.status, 401);
+      assert.deepEqual(await denied.json(), { error: "Unauthorized" });
+      assert.equal(queryCount, before);
+      currentUser = bob;
+      const response = await app.request("/api/contacts");
+      assert.equal(response.status, 200);
+      const rows = (await response.json()).map(contactSummary);
+      assert.deepEqual(rows, [{ id: otherContact, userId: bob, categories: [foreign] }]);
+    } finally {
+      currentUser = alice;
+    }
+  });
 
   await t.test("foreign contact and note writes cannot access another account", async () => {
     const noteId = "66666666-6666-4666-8666-666666666666";

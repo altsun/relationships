@@ -32,7 +32,8 @@ const { clerkMiddleware, requireAuth } = require("../src/middleware/auth.ts");
 function fixtureToken(userId) {
   const now = Math.floor(Date.now() / 1000);
   const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const data = encode({ alg: "RS256", typ: "JWT", kid }) + "." + encode({
+  // Clerk Backend 3.33.0 classifies the signed JWT header before verification.
+  const data = encode({ alg: "RS256", typ: "JWT", cat: "cl_B7d4PD111AAA", kid }) + "." + encode({
     iss: issuer, sub: userId, sid: "sess_fixture", iat: now, nbf: now - 5, exp: now + 60,
   });
   return data + "." + sign("RSA-SHA256", Buffer.from(data), privateKey).toString("base64url");

@@ -10,8 +10,8 @@
     "db:studio": "drizzle-kit studio --config=drizzle.config.ts"
   },
   "dependencies": {
-    "@clerk/backend": "^1.20.0",
-    "@hono/clerk-auth": "^3.1.1",
+    "@clerk/backend": "3.33.0",
+    "@clerk/hono": "0.1.108",
     "@hono/node-server": "^2.1.11",
     "@neondatabase/serverless": "^0.10.4",
     "@types/ws": "^8.18.2",

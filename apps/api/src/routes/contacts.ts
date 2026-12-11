@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { getAuth } from "@hono/clerk-auth";
+import { getAuth } from "@clerk/hono";
 import { eq, and, isNull, isNotNull, or, ilike, inArray } from "drizzle-orm";
 import { db } from "../db";
 import { contacts, contactCategories, categories, contactNotes } from "../db/schema";

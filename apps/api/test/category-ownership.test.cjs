@@ -34,7 +34,7 @@ function setup(t, results) {
 
   const app = new Hono();
   app.use("/api/*", async (c, next) => {
-    c.set("clerkAuth", { userId: user });
+    c.set("clerkAuth", () => ({ tokenType: "session_token", isAuthenticated: true, userId: user }));
     await next();
   });
   app.use("/api/*", requireAuth);

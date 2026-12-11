@@ -29,9 +29,9 @@ Vercel buffers the full request body before the handler is invoked. Node.js `dat
 **Fix:** `api/index.ts` manually reads the body with `readBody(req)` (attaches listeners before Vercel touches it via event queueing), then constructs a `new Request(url, { body: buf.toString() })`.
 
 ### 2. Clerk JWKS must be cached — never create a client per-request
-`@hono/clerk-auth`'s default `clerkMiddleware()` calls `createClerkClient()` on every request, which performs a fresh JWKS fetch every time. This adds 200–500ms per request and can cause cold-start timeouts.
+`@clerk/hono`'s default `clerkMiddleware()` calls `createClerkClient()` on every request, which performs a fresh JWKS fetch every time. This adds 200–500ms per request and can cause cold-start timeouts.
 
-**Fix:** `src/middleware/auth.ts` creates one `ClerkClient` at module level. It is reused across all requests within a warm function instance.
+**Fix:** `src/middleware/auth.ts` creates one `ClerkClient` at module level. It is reused across all requests within a warm function instance. The custom middleware explicitly authenticates session tokens only, forwards Clerk handshake headers and stores a callable `clerkAuth` in the request context for `@clerk/hono`'s `getAuth()`. Do not store the old auth object directly or cache user auth state across requests.
 
 ### 3. Deploy from repo root, not from `apps/api`
 Vercel project has Root Directory = `apps/api` in the dashboard. Running `vercel --prod` from inside `apps/api` causes path doubling (`apps/api/apps/api`). Always deploy from the repo root — `.vercel/repo.json` at root points to the correct project.

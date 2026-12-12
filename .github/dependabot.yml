@@ -5,6 +5,11 @@ updates:
     schedule:
       interval: "cron"
       cronjob: "0 1 * * *"
+    ignore:
+      # Keep Node types on the reviewed Node 22 baseline; CI runs Node 24.
+      # update-types applies to version updates only, not security updates.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       clerk-api:
         applies-to: version-updates

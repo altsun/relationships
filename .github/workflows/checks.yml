@@ -23,6 +23,8 @@ jobs:
         run: npm install --global pnpm@11.25.0
       - name: Install locked workspace dependencies
         run: pnpm install --frozen-lockfile
+      - name: Verify Node types and Dependabot compatibility
+        run: node verification/dependabot/check.mjs --installed
       - name: Run API tests
         run: pnpm --filter api exec node --import tsx --test 'test/*.test.cjs'
       - name: Build API

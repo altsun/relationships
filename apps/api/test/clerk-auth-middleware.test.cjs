@@ -129,11 +129,10 @@ test("old object-shaped context is rejected by real getAuth", async () => {
 
 test("official SDK and custom adapter resolve the same Backend SDK", () => {
   const { createRequire } = require("node:module");
-  const { realpathSync } = require("node:fs");
+  const { readGraph, verify } = require("../../../verification/clerk-auth/check-dependencies.cjs");
+  verify(readGraph());
   const fromHono = createRequire(require.resolve("@clerk/hono"));
-  assert.equal(require("@clerk/hono/package.json").version, "0.1.108");
-  assert.equal(require("@clerk/backend/package.json").version, "3.33.0");
-  assert.equal(fromHono("@clerk/backend/package.json").version, "3.33.0");
-  assert.equal(realpathSync(fromHono.resolve("@clerk/backend")),
-    realpathSync(require.resolve("@clerk/backend")), "SDK and adapter must use the same backend module");
+  for (const entry of ["@clerk/backend", "@clerk/backend/internal"]) {
+    assert.strictEqual(fromHono(entry), require(entry), `SDK and adapter must share ${entry}`);
+  }
 });

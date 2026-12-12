@@ -7,5 +7,5 @@ test("bounded authorization and handshake invariants, with mutation controls", (
 });
 
 test("frozen API dependency graph keeps the adapter and backend pins coherent", () => {
-  require("../../../verification/clerk-auth/check-dependencies.cjs");
+  require("../../../verification/clerk-auth/check-dependencies.cjs").run();
 });

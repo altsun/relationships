@@ -5,6 +5,12 @@ updates:
     schedule:
       interval: "cron"
       cronjob: "0 1 * * *"
+    groups:
+      clerk-api:
+        applies-to: version-updates
+        patterns:
+          - "@clerk/backend"
+          - "@clerk/hono"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

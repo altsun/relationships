@@ -13,7 +13,7 @@
     "@clerk/backend": "3.37.0",
     "@clerk/hono": "1.0.3",
     "@hono/node-server": "^2.1.11",
-    "@neondatabase/serverless": "^0.10.4",
+    "@neondatabase/serverless": "^1.2.2",
     "@types/ws": "^8.18.2",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.13.23",

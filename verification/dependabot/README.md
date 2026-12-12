@@ -106,3 +106,10 @@ Node 22.16.0 was available locally, not the CI Node 24/pnpm 11 toolchain.
 The real installed gate, frozen install, API tests, and both builds remain
 required on the new head. Do not interpret static model success as CI success.
 No production credentials, production database or deployment are needed.
+
+Vite engine regression on the complete committed lockfile: for both LF and
+CRLF, a preceding package with the same engine string changes under the
+unscoped replacement but is intentionally accepted by the checker. The
+scoped control changes only the resolved Vite package’s engine, retains that
+decoy unchanged, and is rejected specifically for Vite runtime range drift.
+This tests the regression's scope, not the compatibility of other packages.

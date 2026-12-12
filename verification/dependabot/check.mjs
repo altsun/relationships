@@ -313,6 +313,44 @@ function tupleModel() {
   mutants.forEach(m => assert.ok(states.some(s => accepts(s, m) && !oracle(s)), `negative control survived: ${m}`));
   return [states.length, mutants.length];
 }
+function viteEngineMutation(text) {
+  const lines = normalize(text).split('\n');
+  const web = block(block(lines, 'importers:', 0), '  apps/web:', 2);
+  const resolvedVite = scalar(block(block(web, '    devDependencies:', 4), '      vite:', 6),
+    '        version: ').split('(')[0];
+  const header = `  vite@${resolvedVite}:`;
+  const packages = block(lines, 'packages:', 0);
+  const vite = block(packages, header, 2);
+  const current = one(vite, line => line === `    engines: {node: ${reviewedEngines}}`,
+    'expected reviewed engine in the resolved Vite package');
+  const i = lines.indexOf('packages:') + 2 + packages.indexOf(header) + vite.indexOf(current);
+  assert.equal(lines[i], current);
+  lines[i] = '    engines: {node: >=26.0.0}';
+  return lines.join('\n');
+}
+
+function viteEngineScopeRegressions(data, resolved) {
+  const lock = normalize(data.lock).replace('packages:\n', `packages:\n  engine-decoy@1.0.0:\n    engines: {node: ${reviewedEngines}}\n`);
+  let checked = 0;
+  for (const newline of ['\n', '\r\n']) {
+    const original = lock.replace(/\n/g, newline);
+    const correct = viteEngineMutation(original);
+    const global = original.replace(`    engines: {node: ${reviewedEngines}}`, '    engines: {node: >=26.0.0}');
+    assert.notEqual(global, original, 'control really did modify the decoy');
+    assert.equal(validateInputs({...data, lock: global}).resolved, resolved,
+      'an engine lookalike outside Vite is outside the scope of this verifier');
+    const before = normalize(original).split('\n');
+    const changed = correct.split('\n');
+    assert.equal(changed.length, before.length);
+    assert.equal(changed.filter((line, i) => line !== before[i]).length, 1);
+    assert.ok(correct.includes(`  engine-decoy@1.0.0:\n    engines: {node: ${reviewedEngines}}\n`));
+    assert.throws(() => validateInputs({...data, lock: correct.replace(/\n/g, newline)}),
+      /Vite runtime range changed/);
+    checked += 1;
+  }
+  return checked;
+}
+
 function inputRegressions(data, resolved) {
   const version = stable(resolved);
   const newer = candidates(version)[0].join('.');
@@ -338,7 +376,7 @@ function inputRegressions(data, resolved) {
     d => { d.lock = d.lock.replace("      '@types/node': " + resolved, "      '@types/node': 99.0.0"); },
     d => { d.lock = d.lock.replace(`(@types/node@${resolved})`, '(@types/node@99.0.0)'); },
     d => { d.lock = d.lock.replace("      '@types/node': " + reviewedEngines, "      '@types/node': >=99.0.0"); },
-    d => { d.lock = d.lock.replace(`    engines: {node: ${reviewedEngines}}`, '    engines: {node: >=26.0.0}'); },
+    d => { d.lock = viteEngineMutation(d.lock); },
     d => { d.workflow = d.workflow.replace("node-version: '24'", "node-version: '26'"); },
     d => { d.workflow = d.workflow.replace('check.mjs --installed', 'check.mjs'); },
     d => { d.workflow = d.workflow.replace('pnpm install --frozen-lockfile', 'pnpm install'); },
@@ -388,6 +426,8 @@ const [policies, policyMutants] = policyModel(actual.ignored, stable(actual.reso
 const [forms, configMutants] = configModel(data.config);
 const [tuples, tupleMutants] = tupleModel();
 const inputMutants = inputRegressions(data, actual.resolved);
+const engineScopes = viteEngineScopeRegressions(data, actual.resolved);
 console.log(`Dependabot: ${policies} states, ${policyMutants} policy and ${configMutants} YAML mutations rejected across ${forms} newline forms; 1 normalization mutant rejected.`);
 console.log(`Node types: ${tuples} states, ${tupleMutants} weakened invariants and ${inputMutants} input mutations rejected.`);
+console.log(`Vite engine control: ${engineScopes} lock newline forms isolate the reviewed package, not a decoy.`);
 console.log(`Types ${actual.resolved} (baseline ${baseline}), CI Node ${ciMajor}: ${args.length ? 'installed evidence checked' : 'static metadata only'}.`);

@@ -26,10 +26,15 @@ test("category deletion matches the bounded ownership model on local PostgreSQL"
   neonConfig.fetchFunction = async (_url, options) => {
     const { query, params } = JSON.parse(options.body);
     if (fkFailure) return Response.json({ message: "Synthetic diagnostic", code: "23503" }, { status: 400 });
-    const { fields, rows } = await pg.query(query, params, { rowMode: "array" });
-    return Response.json({ fields, rows: rows.map((row) => row.map(
-      (value) => value === null ? null : String(value),
-    )) });
+    try {
+      const { fields, rows } = await pg.query(query, params, { rowMode: "array" });
+      return Response.json({ fields, rows: rows.map((row) => row.map(
+        (value) => value === null ? null : String(value),
+      )) });
+    } catch (error) {
+      if (!["23001", "23503"].includes(error.code)) throw error;
+      return Response.json({ code: error.code, message: "Synthetic FK diagnostic" }, { status: 400 });
+    }
   };
 
   const app = new Hono();
@@ -64,6 +69,35 @@ test("category deletion matches the bounded ownership model on local PostgreSQL"
     assert.equal(links.rows.length, removed ? 0 : s.own + s.foreign);
     if (s.owner === "self" && s.foreign > 0) assert.deepEqual(body, { error: "Không thể xóa danh mục" });
   }
+
+  // Simulate a link surviving cleanup without extra sessions. PostgreSQL's real
+  // FK must reject the parent delete and restore any other link already removed.
+  const heldCategory = randomUUID();
+  const heldLink = randomUUID();
+  const freeLink = randomUUID();
+  await pg.query("insert into categories (id,user_id,name,color) values ($1,'self','Held','#abcdef')",
+    [heldCategory]);
+  await pg.query("insert into contacts (id,user_id,full_name) values ($1,'self','Held'),($2,'self','Free')",
+    [heldLink, freeLink]);
+  await pg.query("insert into contact_categories values ($1,$3),($2,$3)",
+    [heldLink, freeLink, heldCategory]);
+  await pg.exec(`
+    create function keep_one_link() returns trigger language plpgsql as $$
+    begin
+      if exists (select 1 from contacts where id=old.contact_id and full_name='Held') then
+        return null;
+      end if;
+      return old;
+    end $$;
+    create trigger keep_one_link before delete on contact_categories for each row
+    execute function keep_one_link();
+  `);
+  const noPartial = await app.request(`/api/categories/${heldCategory}?force=true`, { method: "DELETE" });
+  assert.equal(noPartial.status, 409);
+  assert.deepEqual(await noPartial.json(), { error: "Không thể xóa danh mục" });
+  assert.equal((await pg.query("select id from categories where id=$1", [heldCategory])).rows.length, 1);
+  assert.deepEqual((await pg.query("select contact_id from contact_categories where category_id=$1",
+    [heldCategory])).rows.map(r => r.contact_id).sort(), [heldLink, freeLink].sort());
 
   fkFailure = true;
   const conflict = await app.request(`/api/categories/${randomUUID()}?force=true`, { method: "DELETE" });

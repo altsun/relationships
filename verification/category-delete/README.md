@@ -23,7 +23,10 @@ pnpm --filter api exec node --import tsx --test test/category-delete-boundary.te
 or ordinary deletion. The route is checked against every state using an
 in-process database with generated Drizzle schema and fake authentication.
 The test inspects row survival and response fields; a separate fake FK
-diagnostic checks result redaction. Three negative controls (counts from
-mixed data, forced deletion in mixed data, and deleting a foreign category)
-are rejected. This does not establish hosted Neon concurrency behavior,
+diagnostic checks result redaction. The overlap model adds 20 states where fewer links are removed than counted
+and the parent either can be deleted or the FK blocks it. A local SQL trigger
+keeps one link during cleanup to validate actual rollback when the FK blocks
+the parent delete. Four negative controls are rejected, including refusing
+on count mismatch after partial unlink. No two-session timing is simulated.
+This does not establish hosted Neon concurrency behavior,
 production data quality, or the full browser UI behavior.

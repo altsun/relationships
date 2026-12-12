@@ -115,7 +115,12 @@ app.delete("/:id", async (c) => {
         delete from categories c
         using owned o, guard g
         where c.id = o.id and c.user_id = ${userId} and not g.blocked
-          and g.own_count = (select count(*) from removed_links)
+          and case when ${forceParam === "true"}::boolean
+            -- Another writer may already have removed a link in our snapshot.
+            -- Still attempt the parent delete; the FK rolls everything back
+            -- if a reference actually survives.
+            then (select count(*) from removed_links) <= g.own_count
+            else g.own_count = 0 end
         returning c.id
       )
       select case when not exists (select 1 from owned) then 'missing'
@@ -129,7 +134,8 @@ app.delete("/:id", async (c) => {
   } catch (error) {
     const cause = error instanceof Error ? error.cause : null;
     const foreignKeyViolation = (value: unknown) =>
-      typeof value === "object" && value !== null && "code" in value && value.code === "23503";
+      typeof value === "object" && value !== null && "code" in value
+        && (value.code === "23001" || value.code === "23503");
     if (foreignKeyViolation(error) || foreignKeyViolation(cause)) return blocked();
     throw error;
   }

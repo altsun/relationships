@@ -24,6 +24,28 @@ function assertSafe(s, actual) {
   assert.deepEqual(actual, expected(s), JSON.stringify(s));
 }
 
+// A force request can see fewer removals than it counted at snapshot time.
+function forcedOutcome(observed, unlinked, surviving, countEquality = false) {
+  if (countEquality && observed !== unlinked) return { refused: true, committed: unlinked };
+  if (surviving) return { refused: true, committed: 0 }; // FK rolls back the statement
+  return { refused: false, committed: unlinked };
+}
+
+function checkOverlap(mutant = false) {
+  let tested = 0;
+  for (let observed = 0; observed <= 3; observed++) {
+    for (let unlinked = 0; unlinked <= observed; unlinked++) {
+      for (const surviving of [false, true]) {
+        const actual = forcedOutcome(observed, unlinked, surviving, mutant);
+        assert.equal(actual.refused, surviving);
+        assert.equal(actual.committed, surviving ? 0 : unlinked);
+        tested++;
+      }
+    }
+  }
+  return tested;
+}
+
 if (require.main === module) {
   const all = [...states()];
   const mutations = [
@@ -36,7 +58,9 @@ if (require.main === module) {
       for (const s of all) assertSafe(s, mutate(s, expected(s)));
     }, { name: "AssertionError" });
   }
-  console.log(`${all.length} modeled states; 3 negative controls rejected`);
+  const overlap = checkOverlap();
+  assert.throws(() => checkOverlap(true), { name: "AssertionError" });
+  console.log(`${all.length} ownership states, ${overlap} overlap states; 4 negative controls rejected`);
 }
 
 module.exports = { states, assertSafe };

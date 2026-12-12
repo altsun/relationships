@@ -84,6 +84,8 @@ export default function CategoriesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<{ id: string; count: number } | null>(null);
 
+  const [deleteNotice, setDeleteNotice] = useState(false);
+
   useEffect(() => {
     (async () => {
       const token = await getToken();
@@ -109,6 +111,7 @@ export default function CategoriesPage() {
 
   const remove = async (id: string, force = false) => {
     setDeleteError(null);
+    setDeleteNotice(false);
     const token = await getToken();
     try {
       await api.categories.remove(id, token!, force);
@@ -118,6 +121,7 @@ export default function CategoriesPage() {
       const match = msg.match(/(\d+) contact/);
       const count = match ? Number(match[1]) : 0;
       if (count > 0) setDeleteError({ id, count });
+      else setDeleteNotice(true);
     }
   };
 
@@ -132,6 +136,10 @@ export default function CategoriesPage() {
             </Button>
           )}
         </div>
+
+        {deleteNotice && (
+          <p role="alert" className="mb-4 text-destructive">Không thể xóa danh mục.</p>
+        )}
 
         {loading ? (
           <div className="text-center py-12 text-muted-foreground">Đang tải...</div>

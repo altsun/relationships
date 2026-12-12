@@ -10,6 +10,14 @@ pnpm build:web
 
 ## Properties and evidence
 
+The verifier uses the root-only dev dependency `typescript-verifier` (the
+TypeScript 6 compiler API). Both app builds still run TypeScript 7, which does
+not ship that JavaScript API. The verifier checks the resolved compiler
+locations and required API functions; four negative controls reject a moving
+version pin, a missing API function, and sharing either app compiler.
+The existing Vite/React checks and their six negative controls still run.
+
+
 1. **Vite/plugin agreement.** The installed React plugin declares Vite `^8.0.0`;
    a stable Vite 8 release is within that range. The app and plugin resolve
    the same Vite version and the same real path for `vite/internal`. The checker

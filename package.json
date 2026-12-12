@@ -14,5 +14,8 @@
   "engines": {
     "node": "^20.19.0 || >=22.12.0",
     "pnpm": ">=9"
+  },
+  "devDependencies": {
+    "typescript-verifier": "npm:typescript@6.0.3"
   }
 }

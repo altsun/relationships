@@ -4,7 +4,34 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 const requireWeb = createRequire(new URL("../../apps/web/package.json", import.meta.url));
-const ts = requireWeb("typescript");
+const requireApi = createRequire(new URL("../../apps/api/package.json", import.meta.url));
+const requireTools = createRequire(new URL("../../package.json", import.meta.url));
+const alias = "typescript-verifier";
+const ts = requireTools(alias);
+const compilerApi = ["createSourceFile", "createPrinter", "forEachChild", "transpileModule"];
+function assertCompilerIsolation({ verifier, api, web, pin, parser }) {
+  const pinMatch = /^npm:typescript@(6\.\d+\.\d+)$/.exec(pin);
+  assert.ok(pinMatch, "pin a TypeScript 6 compiler API for the verifier");
+  assert.equal(parser.version, pinMatch[1], "installed API must match the verifier pin");
+  assert.notEqual(verifier, api, "API build must not resolve the verifier compiler");
+  assert.notEqual(verifier, web, "web build must not resolve the verifier compiler");
+  for (const name of compilerApi) assert.equal(typeof parser[name], "function", "missing compiler API: " + name);
+}
+const installed = {
+  verifier: realpathSync(requireTools.resolve(alias)),
+  api: realpathSync(requireApi.resolve("typescript")),
+  web: realpathSync(requireWeb.resolve("typescript")),
+  pin: requireTools("./package.json").devDependencies?.[alias],
+  parser: ts,
+};
+assertCompilerIsolation(installed);
+for (const weakened of [
+  { pin: "npm:typescript@^6.0.3" },
+  { parser: { ...ts, transpileModule: undefined } },
+  { verifier: installed.web },
+  { verifier: installed.api },
+]) assert.throws(() => assertCompilerIsolation({ ...installed, ...weakened }), { name: "AssertionError" });
+console.log("Verifier compiler API is pinned and separate from both app compilers; four controls rejected.");
 
 function packageFrom(entry, name) {
   let dir = dirname(entry);

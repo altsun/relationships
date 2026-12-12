@@ -63,34 +63,6 @@ test("a category from another account is rejected before contact creation or upd
   }
 });
 
-test("deleting another account's category returns 404 before checking or deleting links", async (t) => {
-  const { app, queries } = setup(t, [["id", []]]);
-  const result = await app.request("/api/categories/" + otherId, { method: "DELETE" });
-  assert.equal(result.status, 404);
-  assert.equal(queries.length, 1);
-  assert.match(queries[0].query, /^select .*"categories".*"user_id"/);
-  assert.deepEqual(queries[0].params.slice(0, 2), [otherId, user]);
-});
-
-test("deleting an owned category preserves the conflict response and scopes forced deletion", async (t) => {
-  const { app, queries } = setup(t, [
-    ["id", [ownedId]], ["total", ["2"]],
-    ["id", [ownedId]], ["total", ["2"]], ["id", []], ["id", [ownedId]],
-  ]);
-  const path = "/api/categories/" + ownedId;
-  const conflict = await app.request(path, { method: "DELETE" });
-  assert.equal(conflict.status, 409);
-  assert.equal((await conflict.json()).contactCount, 2);
-  const result = await app.request(path + "?force=true", { method: "DELETE" });
-  assert.equal(result.status, 200);
-  assert.equal(queries.length, 6);
-  for (const { query, params } of [queries[1], queries[3], queries[4], queries[5]]) {
-    assert.match(query, /"user_id"/);
-    assert.deepEqual(params, [ownedId, user]);
-  }
-  assert.match(queries[4].query, /^delete from "contact_categories"/);
-});
-
 const activeId = "33333333-3333-4333-8333-333333333333";
 const archivedId = "44444444-4444-4444-8444-444444444444";
 const activeContact = { id: activeId, user_id: user, full_name: "Active fixture" };

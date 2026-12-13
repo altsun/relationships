@@ -9,6 +9,9 @@
     "db:migrate": "tsx --env-file=.env src/db/migrate.ts",
     "db:studio": "drizzle-kit studio --config=drizzle.config.ts"
   },
+  "engines": {
+    "node": "24.x"
+  },
   "dependencies": {
     "@clerk/backend": "3.37.0",
     "@clerk/hono": "1.0.3",

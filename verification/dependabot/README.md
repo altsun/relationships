@@ -13,11 +13,11 @@ that combination; a successful build does not establish runtime API coverage.
 - Deliberately conservative API declaration baseline: Node types major 22
   (manifest `^22.0.0`, reviewed lock `22.19.18`). Do not infer the types major
   from the CI runtime major. A move to types 24 or 26 requires explicit review.
-- The existing root `engines.node` is `^20.19.0 || >=22.12.0`. It is left
-  unchanged to avoid silently withdrawing previously declared compatibility.
-  Node 20 is EOL and pnpm 11 does not support it; this range is not a promise
-  of tested support on every matching runtime. Test Node 22 and review the
-  engines/toolchain range in a separate change before claiming support.
+- Root and API `engines.node` are `24.x`, matching the existing CI major and
+  documented development prerequisites. Node 20 is EOL and incompatible with
+  Hono 5 and pnpm 11. Hono's resolved engine is `>=22.12.0`; Vite's engine and
+  Node peer range remain `^20.19.0 || >=22.12.0`. These are distinct policies.
+  Expanding to Node 22 or 26 requires explicit approval and a runtime matrix.
   Same-major types alone cannot guarantee APIs introduced in newer minors.
 
 Ordinary npm version updates for `@types/node` may move within major 22 but
@@ -113,3 +113,42 @@ unscoped replacement but is intentionally accepted by the checker. The
 scoped control changes only the resolved Vite package’s engine, retains that
 decoy unchanged, and is rejected specifically for Vite runtime range drift.
 This tests the regression's scope, not the compatibility of other packages.
+
+## Hono 5 runtime policy review
+
+Baseline: `580760d10dff7a2cbf8712bfbd8e3e6aa53ba4b9`, PR #74 and run
+49063763813. The old policy admitted Node 20 even after Hono 5 raised its
+minimum. For every stable version in 24.x, its major exceeds 22, so it
+satisfies Hono's reviewed minimum 22.12.0 and Vite's second engine clause.
+This proves range inclusion for these reviewed constraints, not runtime
+compatibility for every dependency, platform, or future release.
+
+`hono-runtime.mjs` checks the API importer and resolved Hono package engine
+and snapshot, with the Clerk and node-server Hono peer contexts/edges. Missing,
+ambiguous or changed metadata is fail-closed. Same-major Hono updates with
+unchanged reviewed metadata can pass. Installed mode resolves the actual
+Hono entry and walks to its package manifest (Hono does not export
+`./package.json`); API, Clerk and node-server must resolve the same real
+manifest under workspace node_modules. Existing Clerk backend singleton,
+JWKS/handshake tests, deployment adapter, config, frozen install, Vite peer
+checks, CI and security update policy are unchanged.
+
+The bounded fault model covers 1,024 combinations and ten independent
+omission witnesses. Live-input controls cover LF/CRLF, scoped decoys, missing
+and duplicate engines, importer/snapshot and adapter-peer drift, old root
+policy and future Hono major. Synthetic same-major patch/minor controls must
+pass. Synthetic Node module resolution tests cover missing manifests,
+metadata mismatches and split physical copies. Run:
+
+```
+node verification/dependabot/check.mjs
+node --test apps/api/test/hono-runtime.test.cjs
+```
+
+Candidate preparation: synthetic projection and package fixtures passed
+locally on Node 22.16.0, not the real CI runtime or installed SDK. Required
+before acceptance on the candidate head: Node 24/pnpm 11 frozen offline
+installation (if cached), `check.mjs --installed`, existing API tests and both
+builds. No production or hosted deployment is required. The API manifest
+sets an explicit major for Vercel's project root; hosted project settings,
+Cloudflare build settings, and actual hosted runtime have not been inspected.

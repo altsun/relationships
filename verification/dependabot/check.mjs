@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkHonoRuntime, installedHonoEvidence, runHonoRegressions } from './hono-runtime.mjs';
 
 // Deliberately separate the conservative API declaration baseline from CI.
 // Changing either requires reviewing the policy and the runtime matrix.
@@ -190,7 +191,7 @@ function readLock(text) {
 function validateInputs(data, evidence) {
   const ignored = validateConfig(data.config);
   const runtime = validateWorkflow(data.workflow);
-  assert.equal(data.manifest.engines?.node, reviewedEngines, 'root Node range changed: review policy');
+  checkHonoRuntime(data, runtime);
   assert.ok(vitePeerAllows(`${runtime}.0.0`));
   const locked = readLock(data.lock);
   const declared = data.api.devDependencies?.[node];
@@ -422,6 +423,9 @@ assert.ok(args.length === 0 || (args.length === 1 && args[0] === '--installed'),
 const data = {config: read('.github/dependabot.yml'), workflow: read('.github/workflows/checks.yml'),
   manifest: json('package.json'), api: json('apps/api/package.json'), lock: read('pnpm-lock.yaml')};
 const actual = validateInputs(data, args.length ? installedEvidence() : undefined);
+if (args.length) checkHonoRuntime(data, ciMajor, installedHonoEvidence(root));
+const hono = runHonoRegressions(data, ciMajor);
+console.log(`Hono runtime: ${hono.states} states, ${hono.mutants} weakened invariants and ${hono.rejected} input mutations across ${hono.newlineForms} newline forms; ${args.length ? 'installed evidence checked' : 'static metadata only'}.`);
 const [policies, policyMutants] = policyModel(actual.ignored, stable(actual.resolved));
 const [forms, configMutants] = configModel(data.config);
 const [tuples, tupleMutants] = tupleModel();

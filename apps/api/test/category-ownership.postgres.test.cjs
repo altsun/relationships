@@ -1,12 +1,12 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { PGlite } = require("@electric-sql/pglite");
-const { neonConfig } = require("@neondatabase/serverless");
+const { fixtureUrl, installNeonFetch } = require("./helpers/neon-http-pglite.cjs");
 const { generateDrizzleJson, generateMigration } = require("drizzle-kit/api");
 const { drizzle } = require("drizzle-orm/pglite");
 const { Hono } = require("hono");
 
-process.env.DATABASE_URL = "postgresql://test:test@127.0.0.1/test";
+process.env.DATABASE_URL = fixtureUrl;
 
 const schema = require("../src/db/schema.ts");
 const { clerkMiddleware, requireAuth } = require("../src/middleware/auth.ts");
@@ -46,24 +46,7 @@ test("contact reads enforce category ownership in PostgreSQL", async (t) => {
     { contactId: otherContact, categoryId: owned.id },
   ]);
 
-  const originalFetch = neonConfig.fetchFunction;
-  t.after(() => { neonConfig.fetchFunction = originalFetch; });
-  let queryCount = 0;
-  neonConfig.fetchFunction = async (_url, options) => {
-    queryCount++;
-    const { query, params } = JSON.parse(options.body);
-    const { fields, rows } = await postgres.query(query, params, { rowMode: "array" });
-
-    // Neon HTTP sends PostgreSQL values in their text representation.
-    return Response.json({
-      fields,
-      rows: rows.map((row) => row.map((value) => {
-        if (value === null) return null;
-        if (value instanceof Date) return value.toISOString().slice(0, -1).replace("T", " ");
-        return String(value);
-      })),
-    });
-  };
+  const transport = installNeonFetch(t, postgres);
 
   const app = new Hono();
   let currentUser = alice;
@@ -103,13 +86,13 @@ test("contact reads enforce category ownership in PostgreSQL", async (t) => {
   }
 
   await t.test("anonymous request never reaches PostgreSQL; session identity stays request-local", async () => {
-    const before = queryCount;
+    const before = transport.queryCount;
     currentUser = null;
     try {
       const denied = await app.request("/api/contacts");
       assert.equal(denied.status, 401);
       assert.deepEqual(await denied.json(), { error: "Unauthorized" });
-      assert.equal(queryCount, before);
+      assert.equal(transport.queryCount, before);
       currentUser = bob;
       const response = await app.request("/api/contacts");
       assert.equal(response.status, 200);

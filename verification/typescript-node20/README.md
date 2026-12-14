@@ -1,11 +1,18 @@
-# API compiler module boundary
+# Relationships API compiler and runtime boundary
 
-The API package emits CommonJS while using modern Node resolution for package
-exports. TypeScript 7 no longer accepts `moduleResolution: node` (Node10).
-`module: Node20` selects modern resolution without changing the ES2022 target
-or adding `"type": "module"` to the API package.
+The API emits native ESM using `module: NodeNext` and an API-only
+`"type": "module"` package scope. Relative TypeScript source imports use
+`.js` specifiers so the emitted JavaScript works without a custom loader.
+The historical directory name is retained for existing links.
 
-After the locked workspace install, run:
+On production commit `0a4e2707f3592d9bf50914bd765534ecef945059`, the
+Vercel function build succeeded but its runtime failed before handling contact
+and category preflights: the emitted CommonJS required the ESM-only Hono 5.
+The prior API production deployment emitted the same runtime error. The locked
+baseline reproduced `ERR_REQUIRE_ESM` under Node 24 with the CommonJS-to-ESM
+require bridge disabled.
+
+After a frozen workspace install:
 
 ```sh
 pnpm build:api
@@ -14,19 +21,19 @@ pnpm build:web
 pnpm --filter api exec node --import tsx --test 'test/*.test.cjs'
 ```
 
-The bounded verifier uses a synthetic dependency that exposes contradictory
-types and runtime values on its CommonJS and ESM branches. It enumerates four
-configuration cases. Both supported CommonJS package settings choose the
-correct type declaration and runtime export; the ESM flip and the old
-CommonJS/Node10 configuration are rejected. The real compiled API must have a
-CommonJS export and return HTTP 200 with `{ "ok": true }` for its health route
-under Node 24 with synthetic configuration and fetch disabled.
+The verifier uses the installed compiler and an external config that extends
+the API config, then imports the emitted Vercel handler with the CommonJS-to-ESM
+require bridge disabled. A compiled import assertion and a rejected
+`require("hono")` negative control verify that passing cannot rely on that
+bridge. The independent response oracle fixes the expected status and CORS
+outcome for five cases: health, contact/category preflights, rejected origin,
+and unauthorized contacts with no-store. It uses synthetic configuration,
+rejects outbound fetches, and reads no user data.
 
-Verified locally with TypeScript 7.0.2 at the PR baseline and with 5.9.3 at
-the corresponding main baseline: all four cases and the compiled API smoke
-passed. On the TS7 candidate, both builds and 64 API tests passed. The original
-TS7 API build failed with TS5108. This does not verify remote deployment or
-routes that require real database or Clerk access.
+Observed locally under Node 24.24.0: five states and the CommonJS negative
+control passed, along with all 87 API tests, no skips. This models the module
+boundary and handler in isolation, not the Vercel runtime or hosted routing.
+Validate a real API preview at runtime before any production merge.
 
 ## Explicit Node ambient types
 

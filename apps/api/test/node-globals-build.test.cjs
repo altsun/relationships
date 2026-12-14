@@ -19,7 +19,7 @@ test('API compiler loads Node globals explicitly and keeps strict inference', ()
         .split(',').map(origin => origin.trim());
       void origins;
     `);
-    const { types: configured, ...rest } = compilerOptions;
+    const { types: configured, typeRoots, ...rest } = compilerOptions;
     const vectors = [
       { name: 'configured', types: configured, diagnostic: null },
       { name: 'omitted', types: undefined, diagnostic: /TS2591:.*process/ },
@@ -29,7 +29,8 @@ test('API compiler loads Node globals explicitly and keeps strict inference', ()
     ];
     for (const { name, types, diagnostic } of vectors) {
       const tsconfig = {
-        compilerOptions: { ...rest, types, rootDir: '.', noEmit: true },
+        compilerOptions: { ...rest, types, typeRoots: typeRoots.map(root => path.resolve(api, root)),
+          rootDir: '.', noEmit: true },
         files: ['probe.ts'],
       };
       const configPath = path.join(dir, 'tsconfig.json');
@@ -46,6 +47,51 @@ test('API compiler loads Node globals explicitly and keeps strict inference', ()
         if (name === 'omitted' || name === 'empty') assert.match(output, /TS7006:.*origin/);
       } else {
         assert.equal(run.status, 0, output);
+      }
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('serverless compiler resolves Node types from an external project config', () => {
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relationships-vercel-types-'));
+  const options = {
+    rootDir: api, sourceMap: true, inlineSources: true, declaration: false,
+    incremental: false, composite: false, noCheck: false,
+    rewriteRelativeImportExtensions: true,
+  };
+  try {
+    assert.deepEqual(compilerOptions.typeRoots, ['./node_modules/@types']);
+    const cases = [
+      { name: 'inherited roots', overrides: {}, ok: true },
+      { name: 'empty roots', overrides: { typeRoots: [] }, ok: false },
+      { name: 'roots resolved from temporary project',
+        overrides: { typeRoots: ['./node_modules/@types'] }, ok: false },
+      { name: 'wrong ambient package',
+        overrides: { types: ['relationships-missing-node-types'] }, ok: false },
+    ];
+    for (const [i, { name, overrides, ok }] of cases.entries()) {
+      const outDir = path.join(dir, 'output-' + i);
+      const configPath = path.join(dir, 'tsconfig.json');
+      fs.writeFileSync(configPath, JSON.stringify({
+        extends: path.join(api, 'tsconfig.json'),
+        compilerOptions: { ...options, ...overrides, outDir },
+        files: [path.join(api, 'api/index.ts')], include: [], exclude: [],
+      }));
+      const run = spawnSync(process.execPath, [compiler, '-p', configPath, '--pretty', 'false'], {
+        cwd: api, encoding: 'utf8', timeout: 20_000,
+      });
+      assert.ifError(run.error);
+      assert.equal(run.signal, null);
+      const output = run.stdout + run.stderr;
+      if (ok) {
+        assert.equal(run.status, 0, output);
+        assert.ok(fs.statSync(path.join(outDir, 'api/index.js')).size > 0);
+      } else {
+        assert.notEqual(run.status, 0, name);
+        assert.match(output, /TS2688:/, name);
       }
     }
   } finally {

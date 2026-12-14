@@ -3,6 +3,7 @@
     "target": "ES2022",
     "module": "Node20",
     "types": ["node"],
+    "typeRoots": ["./node_modules/@types"],
     "strict": true,
     "outDir": "dist",
     "rootDir": "src",

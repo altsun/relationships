@@ -56,3 +56,26 @@ CommonJS/health smoke passed on Node 24.24.0. This does not exercise the
 hosted Vercel bundler or a real production deployment.
 
 Full API suite: 85 passed, no skips. API and web production builds passed.
+
+## Vercel's second compiler invocation
+
+The hosted deploy of main `1c513b17a1289e58730b6d9c391a74a2ad491d18`
+passed the ordinary API build but failed in the subsequent Vercel Node builder
+with TS2688. The [Vercel native compiler implementation](https://github.com/vercel/vercel/blob/main/packages/node/src/typescript.ts)
+builds from a temporary project that extends the application's config. The
+relative `typeRoots` in the API config anchors Node's declarations to the API
+package even when the derived project is outside the checkout. No dependencies
+were moved or upgraded.
+
+Run `node --test apps/api/test/node-globals-build.test.cjs` after the frozen
+workspace install. The external-config check uses the real serverless entrypoint
+and installed TypeScript compiler. The bounded invariant is that inherited roots
+compile and emit the handler, while empty roots, a root relative to the external
+directory, and an invalid ambient package each fail with TS2688. The old main
+configuration also reproduced TS2688 against the equivalent external project.
+This models the compiler boundary, not Vercel's full hosted build pipeline.
+An API preview of the actual branch is the remaining hosted check; a green web
+preview is not evidence for the API.
+
+Observed locally: both builds, 86 API tests with no skips, the four external
+configurations (three negative controls), and compiled health smoke passed.

@@ -15,11 +15,11 @@ importers:
   apps/api:
     dependencies:
       '@clerk/backend':
-        specifier: 3.37.0
-        version: 3.37.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 3.38.0
+        version: 3.38.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@clerk/hono':
-        specifier: 1.0.3
-        version: 1.0.3(hono@5.0.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 1.0.4
+        version: 1.0.4(hono@5.0.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@5.0.1)
@@ -278,8 +278,8 @@ packages:
       '@types/react':
         optional: true
 
-  '@clerk/backend@3.37.0':
-    resolution: {integrity: sha512-XrC1mU6YpTd/GR/0wC80x8Z+WSFqdmo2mysIWe5OS4pdXH3U+l/PrCTdLNKp2ffATg+vAeOX19epeqtr+xJWjA==}
+  '@clerk/backend@3.38.0':
+    resolution: {integrity: sha512-8+eapF94g9n1O+cC2i5bZNQ6lBnfixTpwq5xQzMSfG1jA7g/TyIUJClpzPpWBP9PxEOvIfXmYZ/OvKGPQPURYw==}
     engines: {node: '>=20.9.0'}
 
   '@clerk/clerk-react@5.61.3':
@@ -290,8 +290,8 @@ packages:
       react: ^18.0.0 || ~19.0.3 || ~19.1.4 || ~19.2.3 || ~19.3.0-0
       react-dom: ^18.0.0 || ~19.0.3 || ~19.1.4 || ~19.2.3 || ~19.3.0-0
 
-  '@clerk/hono@1.0.3':
-    resolution: {integrity: sha512-0+Yp8HaIDOwhFav1+VsfenAIAB8jOpD3N2owD+O+J8K65JbdFrakguBDgKNKLScKlyG8pI1Ve+5aHOKptmUe1w==}
+  '@clerk/hono@1.0.4':
+    resolution: {integrity: sha512-PzSM+hSYfnfOoVCueHc0vcLj+bNsB8aczmU8Rmwx/hlsde+QtlxIaKy6VdXDRShcEYne7pVNqTVnLy8vsX/Ghw==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
       hono: ^4.0.0 || ^5.0.0
@@ -308,8 +308,8 @@ packages:
       react-dom:
         optional: true
 
-  '@clerk/shared@4.53.0':
-    resolution: {integrity: sha512-fbpVahNF7PS3qx6j0YNnQMFrplhty1w0xjcRxI9OVJ4pwPyYT1DwXTYxtxKveHouYrtCC19eOc/zcJy52eCG3w==}
+  '@clerk/shared@4.53.1':
+    resolution: {integrity: sha512-Ygb+rpPdJTSeg3ezGJTD8rOZ4S/xT73L7Nm+GF5I9f5JQRN6XDfGsp/ElVbFFkA8LAZhc/3/s86E+9q2odD14A==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
       react: ^18.0.0 || ~19.0.3 || ~19.1.4 || ~19.2.3 || ~19.3.0-0
@@ -2680,9 +2680,9 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.0
 
-  '@clerk/backend@3.37.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@clerk/backend@3.38.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@clerk/shared': 4.53.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@clerk/shared': 4.53.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       standardwebhooks: 1.4.2
     transitivePeerDependencies:
       - react
@@ -2695,10 +2695,10 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
       tslib: 2.8.1
 
-  '@clerk/hono@1.0.3(hono@5.0.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@clerk/hono@1.0.4(hono@5.0.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@clerk/backend': 3.37.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@clerk/shared': 4.53.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@clerk/backend': 3.38.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@clerk/shared': 4.53.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       hono: 5.0.1
     transitivePeerDependencies:
       - react
@@ -2716,7 +2716,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@clerk/shared@4.53.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@clerk/shared@4.53.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@tanstack/query-core': 5.108.7
       dequal: 2.0.3

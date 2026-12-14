@@ -27,3 +27,32 @@ the corresponding main baseline: all four cases and the compiled API smoke
 passed. On the TS7 candidate, both builds and 64 API tests passed. The original
 TS7 API build failed with TS5108. This does not verify remote deployment or
 routes that require real database or Clerk access.
+
+## Explicit Node ambient types
+
+On main `b586aac29dc4ede77152ca2b63a978abe4cbddc1`, the Vercel API
+build and GitHub verify job both reported TS2591 on `process` and TS7006
+on a callback that depended on its inferred type. The locked workspace
+reproduced both diagnostics before this patch. The API already declares
+`@types/node`; its API-only config explicitly selects that ambient package
+without changing the runtime, dependency graph, or module format.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build:api
+node --test apps/api/test/node-globals-build.test.cjs
+node verification/typescript-node20/check.cjs
+```
+
+The bounded compiler check exercises four configurations against the same
+synthetic `process.env` and strict callback expression: the live API
+allowlist, no allowlist, an empty allowlist, and an invalid package name.
+The first must compile. The first two negative controls must reject
+missing `process` and lost callback inference; the invalid package must
+report the unresolved ambient declaration. The oracle is the installed
+TypeScript compiler's exit status and diagnostics, not a string search
+over the configuration. All four cases and the existing compiled
+CommonJS/health smoke passed on Node 24.24.0. This does not exercise the
+hosted Vercel bundler or a real production deployment.
+
+Full API suite: 85 passed, no skips. API and web production builds passed.

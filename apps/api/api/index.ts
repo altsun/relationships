@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "http";
-import app from "../src/index";
+import app from "../src/index.js";
 
 // Vercel pre-buffers the request body before our handler runs, so streaming
 // listeners on IncomingMessage never fire. We must read the body synchronously

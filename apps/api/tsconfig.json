@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "module": "Node20",
+    "module": "NodeNext",
     "types": ["node"],
     "typeRoots": ["./node_modules/@types"],
     "strict": true,

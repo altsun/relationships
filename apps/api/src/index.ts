@@ -1,10 +1,10 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { bodyLimit } from "hono/body-limit";
-import { clerkMiddleware, requireAuth } from "./middleware/auth";
-import contactsRoute   from "./routes/contacts";
-import birthdaysRoute  from "./routes/birthdays";
-import categoriesRoute from "./routes/categories";
+import { clerkMiddleware, requireAuth } from "./middleware/auth.js";
+import contactsRoute   from "./routes/contacts.js";
+import birthdaysRoute  from "./routes/birthdays.js";
+import categoriesRoute from "./routes/categories.js";
 
 const app = new Hono();
 

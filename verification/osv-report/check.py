@@ -1,0 +1,398 @@
+"""Verify Relationships' offline OSV receipts without exposing package names."""
+import datetime as dt
+import email.utils
+from copy import deepcopy
+from io import BytesIO
+from itertools import product
+import json
+from pathlib import Path
+import re
+import sys
+import zipfile
+import zlib
+
+LOCK = "pnpm-lock.yaml"
+SIZE_LIMIT = 16 * 1024 * 1024
+COMPONENT = r"[a-z0-9][a-z0-9._~-]*"
+PACKAGE = rf"(?:@{COMPONENT}/)?{COMPONENT}"
+VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+ID = rf"({PACKAGE})@({VERSION})"
+KEY = re.compile(rf"^  (?:'{ID}'|{ID}):(?: \{{\}})?$")
+NOT_SCANNED, CLEAN, FINDINGS = "NOT SCANNED", "NO KNOWN FINDINGS", "FINDINGS"
+
+
+def registry_inventory(content):
+    """Count the supported pnpm 9 registry identities, not importer aliases or snapshots."""
+    if "\t" in content or "\0" in content:
+        raise ValueError("unsupported YAML")
+    docs = re.split(r"(?m)^---[ ]*$", content)
+    if docs and not docs[0].strip():
+        docs.pop(0)
+    if not 1 <= len(docs) <= 2:
+        raise ValueError("unsupported document layout")
+    inventory = set()
+    for doc in docs:
+        version, packages, seen_packages = False, False, False
+        block = set()
+        package_record = False
+        for line in doc.splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            if not line.startswith(" "):
+                packages = False
+                if line.startswith("lockfileVersion:"):
+                    if version or line not in ("lockfileVersion: '9.0'", 'lockfileVersion: "9.0"', "lockfileVersion: 9.0"):
+                        raise ValueError("unsupported lockfile version")
+                    version = True
+                elif line.startswith("packages:"):
+                    if seen_packages or line not in ("packages:", "packages: {}"):
+                        raise ValueError("unsupported packages mapping")
+                    seen_packages = True
+                    packages = line == "packages:"
+                elif not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*:(?: .*)?", line):
+                    raise ValueError("unsupported top-level YAML")
+                package_record = False
+                continue
+            if not packages:
+                continue
+            if line.startswith("    "):
+                if not package_record:
+                    raise ValueError("nested YAML without a package")
+                continue
+            entry = KEY.fullmatch(line)
+            if entry is None:
+                raise ValueError("non-registry or unsupported package identity")
+            first_name, first_version, second_name, second_version = entry.groups()
+            identity = (first_name or second_name, first_version or second_version)
+            if identity in block:
+                raise ValueError("duplicate identity")
+            block.add(identity)
+            package_record = True
+        if not version:
+            raise ValueError("missing lockfile version")
+        inventory |= block
+    if not inventory:
+        raise ValueError("empty registry inventory")
+    return inventory
+
+
+def classify(code, payload, expected):
+    """Only exact complete coverage and aligned exit status are successful states."""
+    if code not in (0, 1) or not expected or not isinstance(payload, dict) or payload.get("errors"):
+        return NOT_SCANNED
+    rows = payload.get("results")
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        return NOT_SCANNED
+    row = rows[0]
+    source = row.get("source")
+    if (
+        not isinstance(source, dict)
+        or source.get("type") != "lockfile"
+        or source.get("path") not in (LOCK, "./" + LOCK, "/locks/" + LOCK)
+    ):
+        return NOT_SCANNED
+    packages = row.get("packages")
+    if not isinstance(packages, list) or not packages:
+        return NOT_SCANNED
+    received = set()
+    found = False
+    for item in packages:
+        package = item.get("package") if isinstance(item, dict) else None
+        if not isinstance(package, dict) or package.get("ecosystem") != "npm":
+            return NOT_SCANNED
+        identity = (package.get("name"), package.get("version"))
+        if not all(isinstance(part, str) for part in identity) or identity in received:
+            return NOT_SCANNED
+        received.add(identity)
+        findings = item.get("vulnerabilities", [])
+        if not isinstance(findings, list) or any(
+            not isinstance(advisory, dict) or not isinstance(advisory.get("id"), str) or not advisory["id"].strip()
+            for advisory in findings
+        ):
+            return NOT_SCANNED
+        found |= bool(findings)
+    if received != expected:
+        return NOT_SCANNED
+    return {(0, False): CLEAN, (1, True): FINDINGS}.get((code, found), NOT_SCANNED)
+
+
+def unique_json_keys(items):
+    result = {}
+    for key, value in items:
+        if key in result:
+            raise ValueError("duplicate advisory field")
+        result[key] = value
+    return result
+
+
+def invalid_json_constant(_):
+    raise ValueError("invalid JSON constant")
+
+
+def timestamp(value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})",
+        value,
+    ):
+        raise ValueError("invalid advisory timestamp")
+    dt.datetime.fromisoformat(value)
+
+
+def advisory_has_active_npm(content):
+    """Conservative OSV shape check, not a complete schema or match validator."""
+    record = json.loads(
+        content.decode("utf-8"), object_pairs_hook=unique_json_keys, parse_constant=invalid_json_constant
+    )
+    if not isinstance(record, dict) or not isinstance(record.get("id"), str) or not record["id"].strip():
+        raise ValueError("missing advisory identity")
+    timestamp(record.get("modified"))
+    withdrawn = "withdrawn" in record
+    if withdrawn:
+        timestamp(record["withdrawn"])
+    affected = record.get("affected", [])
+    if not isinstance(affected, list) or (not affected and not withdrawn):
+        raise ValueError("missing affected data")
+    active_npm = False
+    for entry in affected:
+        if not isinstance(entry, dict):
+            raise ValueError("malformed affected entry")
+        if "package" not in entry:
+            continue  # Cross-ecosystem OSV entries can be GIT-only.
+        package = entry["package"]
+        if not isinstance(package, dict) or not all(
+            isinstance(package.get(key), str) and package[key].strip() for key in ("ecosystem", "name")
+        ):
+            raise ValueError("malformed affected package")
+        if package["ecosystem"] != "npm":
+            continue
+        versions, ranges = entry.get("versions", []), entry.get("ranges", [])
+        if not isinstance(versions, list) or not all(isinstance(v, str) and v for v in versions):
+            raise ValueError("malformed npm versions")
+        if not isinstance(ranges, list) or any(
+            not isinstance(r, dict)
+            or r.get("type") not in ("SEMVER", "ECOSYSTEM", "GIT")
+            or not isinstance(r.get("events"), list)
+            or not r["events"]
+            or any(
+                not isinstance(event, dict)
+                or len(event) != 1
+                or not all(
+                    name in ("introduced", "fixed", "last_affected", "limit")
+                    and isinstance(value, str) and value.strip()
+                    and (r["type"] != "SEMVER" or (name == "introduced" and value == "0")
+                         or re.fullmatch(VERSION, value) is not None)
+                    for name, value in event.items()
+                )
+                for event in r["events"]
+            )
+            for r in ranges
+        ):
+            raise ValueError("malformed npm ranges")
+        if not withdrawn:
+            if not versions and not ranges:
+                raise ValueError("npm advisory has no affected versions or ranges")
+            active_npm = True
+    return active_npm
+
+
+def database_accepted(headers, now, archive):
+    values = [
+        line.partition(":")[2].strip()
+        for line in headers.splitlines()
+        if line.lower().startswith("last-modified:")
+    ]
+    if len(values) != 1:
+        return False
+    try:
+        stamp = email.utils.parsedate_to_datetime(values[0])
+        if stamp.tzinfo is None or not dt.timedelta() <= now - stamp <= dt.timedelta(days=7):
+            return False
+        with zipfile.ZipFile(archive) as db:
+            members = db.infolist()
+            if (
+                not 0 < len(members) <= 250_000
+                or len({member.filename for member in members}) != len(members)
+                or sum(member.file_size for member in members) > 2 * 1024**3
+            ):
+                return False
+            active_npm = False
+            for member in members:
+                with db.open(member) as data:
+                    if not member.is_dir() and member.filename.endswith(".json"):
+                        if member.file_size > 8 * 1024 * 1024:
+                            return False
+                        active_npm |= advisory_has_active_npm(data.read())
+                    else:
+                        while data.read(65536):
+                            pass  # Verify CRC without extracting or buffering other members.
+            return active_npm
+    except (OSError, ValueError, TypeError, OverflowError, RuntimeError, EOFError,
+            RecursionError, zipfile.BadZipFile, zlib.error):
+        return False
+
+
+def read_text(path):
+    path = Path(path)
+    if not 0 < path.stat().st_size <= SIZE_LIMIT:
+        raise ValueError("invalid size")
+    return path.read_text(encoding="utf-8")
+
+
+def self_test():
+    app = """lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      alias:
+        version: alpha@1.0.0
+packages:
+  alpha@1.0.0:
+    resolution: {integrity: test-only}
+  '@scope/beta@2.0.0-rc.1': {}
+snapshots:
+  alpha@1.0.0(@scope/beta@2.0.0-rc.1): {}
+"""
+    boot = """lockfileVersion: '9.0'
+packages:
+  pnpm@11.25.0: {}
+"""
+    single = {("alpha", "1.0.0"), ("@scope/beta", "2.0.0-rc.1")}
+    assert registry_inventory(app) == single
+    assert registry_inventory(boot + "---\n" + app) == single | {("pnpm", "11.25.0")}
+    assert registry_inventory("lockfileVersion: '9.0'\n---\n" + app) == single
+    invalid = (
+        app.replace("'9.0'", "'6.0'"),
+        app.replace("alpha@1.0.0:", "alpha@file:t.tgz:"),
+        app.replace("  '@scope/beta@2.0.0-rc.1': {}", "  alpha@1.0.0: {}"),
+        boot + "---\n" + boot + "---\n" + app,
+        "lockfileVersion: '9.0'\npackages: {}\n",
+        app.replace("packages:", "packages: *external"),
+    )
+    for value in invalid:
+        try:
+            registry_inventory(value)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unacceptable lock accepted")
+
+    def entry(name, version):
+        return {"package": {"name": name, "version": version, "ecosystem": "npm"}}
+
+    entries = [entry("alpha", "1.0.0"), entry("@scope/beta", "2.0.0-rc.1")]
+    coverages = ("exact", "subset", "extra", "wrong-version", "duplicate", "wrong-ecosystem", "empty")
+    cases = 0
+    for state in product((0, 1, 2, 124), coverages, (True, False), (True, False), (True, False), (True, False)):
+        code, coverage, same_source, lock_source, errors, found = state
+        scenarios = {
+            "exact": deepcopy(entries),
+            "subset": [deepcopy(entries[0])],
+            "extra": deepcopy(entries) + [entry("wrong", "8.0.0")],
+            "wrong-version": [entry("alpha", "1.0.1"), deepcopy(entries[1])],
+            "duplicate": deepcopy(entries) + [deepcopy(entries[1])],
+            "wrong-ecosystem": [{"package": {**entries[0]["package"], "ecosystem": "PyPI"}}, deepcopy(entries[1])],
+            "empty": [],
+        }
+        packages = scenarios[coverage]
+        if found and packages:
+            packages[0]["vulnerabilities"] = [{"id": "SYNTHETIC-ONLY"}]
+        source = "/locks/pnpm-lock.yaml" if same_source else "/locks/other"
+        source_type = "lockfile" if lock_source else "artifact"
+        receipt = {"results": [{"source": {"path": source, "type": source_type}, "packages": packages}]}
+        if errors:
+            receipt["errors"] = ["synthetic-partial"]
+        accepted = {
+            (0, "exact", True, True, False, False): CLEAN,
+            (1, "exact", True, True, False, True): FINDINGS,
+        }
+        assert classify(code, receipt, single) == accepted.get(state, NOT_SCANNED), state
+        cases += 1
+
+    now = dt.datetime(2026, 12, 18, 12, tzinfo=dt.timezone.utc)
+
+    def archive_with(*records):
+        buffer = BytesIO()
+        with zipfile.ZipFile(buffer, "w") as z:
+            for index, raw in enumerate(records):
+                z.writestr(f"record-{index}.json", raw)
+        return buffer.getvalue()
+
+    stamp = "2026-12-18T00:00:00Z"
+    npm = {
+        "package": {"ecosystem": "npm", "name": "example-only"},
+        "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.0.0"}]}],
+    }
+    pypi = {"package": {"ecosystem": "PyPI", "name": "cross-ecosystem"}, "versions": ["1.0.0"]}
+    active = {"id": "SYNTHETIC-ONLY", "modified": stamp, "affected": [pypi, npm]}
+    withdrawn = {"id": "WITHDRAWN-ONLY", "modified": stamp, "withdrawn": stamp}
+    valid = archive_with(json.dumps(active).encode(), json.dumps(withdrawn).encode())
+    damaged = valid.replace(b"example-only", b"EXAMPLE-ONLY", 1)
+    invalid_crc_ok = archive_with(json.dumps(active).encode(), b'{"unterminated":')
+    npm_missing = archive_with(json.dumps({**active, "affected": [pypi]}).encode())
+    empty_payload = archive_with(json.dumps({**active, "affected": []}).encode())
+    withdrawn_npm_only = archive_with(json.dumps({**active, "withdrawn": stamp}).encode())
+    shape_error = archive_with(json.dumps({
+        **active, "affected": [pypi, {**npm, "ranges": ["not-a-range"]}],
+    }).encode())
+    missing_range = archive_with(json.dumps({
+        **active, "affected": [pypi, {"package": npm["package"]}],
+    }).encode())
+    duplicate_json = archive_with(json.dumps(active).encode().replace(
+        b'{"id":', b'{"id":"DUPLICATE","id":', 1
+    ))
+    for rejected in (invalid_crc_ok, npm_missing, empty_payload, withdrawn_npm_only,
+                     shape_error, missing_range, duplicate_json):
+        with zipfile.ZipFile(BytesIO(rejected)) as db:
+            assert db.testzip() is None  # Prior CRC-only gate accepted these archives.
+    assert valid != damaged
+    archives = {
+        "valid-mixed": valid, "crc-invalid": damaged, "malformed-json": invalid_crc_ok,
+        "no-npm": npm_missing, "missing-affected": empty_payload, "withdrawn-only": withdrawn_npm_only,
+        "malformed-npm-range": shape_error, "missing-npm-range": missing_range,
+        "duplicate-advisory-field": duplicate_json, "empty": b"",
+    }
+    content_tools = {**npm, "package": {"ecosystem": "npm", "name": "ContentTools"}}
+    old_next = {
+        "package": {"ecosystem": "npm", "name": "next"},
+        "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "13.0"}, {"fixed": "14.2.30"}]}],
+    }
+    invalid_semver = {**old_next, "ranges": [{"type": "SEMVER", "events": [{"introduced": "13.0"}]}]}
+    for label, item in (("case-preserved", content_tools), ("ecosystem-endpoint", old_next),
+                        ("abbreviated-semver", invalid_semver)):
+        archives[label] = archive_with(json.dumps({**active, "affected": [item]}).encode())
+    accepted = set(product((0, 7), ("valid-mixed", "case-preserved", "ecosystem-endpoint")))
+    for age, case in product((-1, 0, 7, 8), archives):
+        modified = now - dt.timedelta(days=age)
+        header = "Last-Modified: " + email.utils.format_datetime(modified, usegmt=True)
+        assert database_accepted(header, now, BytesIO(archives[case])) is ((age, case) in accepted), (age, case)
+    print(f"{cases} bounded receipt cases, 9 extraction cases and 52 database controls passed")
+
+
+def main(args):
+    if not args:
+        self_test()
+        return 0
+    try:
+        command, *paths = args
+        if command == "db" and len(paths) == 2:
+            accepted = database_accepted(read_text(paths[0]), dt.datetime.now(dt.timezone.utc), Path(paths[1]))
+            return 0 if accepted else 2
+        if command == "inventory" and len(paths) == 1:
+            print(f"{len(registry_inventory(read_text(paths[0])))} locked registry identities")
+            return 0
+        if command == "receipt" and len(paths) == 4:
+            code, lock, report, stderr = paths
+            if Path(stderr).stat().st_size:
+                raise ValueError("scanner diagnostics")
+            verdict = classify(int(code), json.loads(read_text(report)), registry_inventory(read_text(lock)))
+            print(verdict)
+            return 2 if verdict == NOT_SCANNED else 0
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        pass
+    if args[0] == "receipt":
+        print(NOT_SCANNED)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

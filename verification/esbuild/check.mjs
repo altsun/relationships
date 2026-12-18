@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const pinned = '0.28.2';
@@ -63,14 +64,48 @@ function verifyModel() {
 }
 
 function assertOverrides(root) {
-  const yaml = readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8');
-  const overrides = /(?:^|\n)overrides:\r?\n((?:[ \t]+[^\r\n]+\r?\n?)+)/.exec(yaml)?.[1];
-  assert(overrides, 'workspace override section not found');
+  // Use the same pinned pnpm CLI that resolves the lockfile. Its YAML parser
+  // returns the complete map, including declarations after comments/blanks.
+  const overrides = JSON.parse(execFileSync('pnpm', ['config', 'get', 'overrides', '--json'],
+    { cwd: root, encoding: 'utf8', timeout: 15_000 }));
+  assert(overrides && typeof overrides === 'object' && !Array.isArray(overrides),
+    'workspace override map not found');
   for (const selector of pathSelectors) {
-    const line = overrides.split(/\r?\n/).find(s => s.trimStart().startsWith("'" + selector + "':"));
-    assert.equal(line?.trim(), "'" + selector + "': " + pinned, 'missing override: ' + selector);
+    assert.equal(overrides[selector], pinned, 'missing or unpinned override: ' + selector);
   }
-  assert(!/^\s+['"]?esbuild(?:@[^:]+)?['"]?\s*:/m.test(overrides), 'standalone esbuild override is too broad');
+  for (const selector of Object.keys(overrides)) {
+    const target = selector.split('>').at(-1).trim();
+    if (/^esbuild(?:@|$)/.test(target)) {
+      assert(pathSelectors.includes(selector), 'extra esbuild override is outside scope: ' + selector);
+    }
+  }
+}
+
+function verifyOverrideControls() {
+  const root = mkdtempSync(join(tmpdir(), 'esbuild-override-controls-'));
+  const valid = 'packages: []\noverrides:\n' +
+    "  'drizzle-kit@0.31.11>esbuild': 0.28.2\n" +
+    '\n  # The full map includes entries after blank lines and comments.\n' +
+    "  '@esbuild-kit/core-utils@3.3.2>esbuild': 0.28.2\n";
+  const cases = [
+    [valid, null],
+    [valid + '\n  # Unrelated overrides are allowed.\n  other-package: 1.0.0\n', null],
+    [valid + '\n  esbuild: 0.28.2\n', /extra esbuild override.*esbuild/],
+    [valid + '\n  # Not a standalone key.\n  "another-package>esbuild": 0.28.2\n', /extra esbuild override/],
+    [valid + '\n  "esbuild@<0.28.1": 0.28.2\n', /extra esbuild override/],
+    [valid.replace("'drizzle-kit@0.31.11>esbuild': 0.28.2", "'drizzle-kit@0.31.11>esbuild': 0.28.1"),
+      /missing or unpinned override/],
+  ];
+  try {
+    for (const [fixture, failure] of cases) {
+      writeFileSync(join(root, 'pnpm-workspace.yaml'), fixture);
+      if (failure) assert.throws(() => assertOverrides(root), failure);
+      else assert.doesNotThrow(() => assertOverrides(root));
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  return cases.length;
 }
 
 function drizzleDir(api) {
@@ -150,7 +185,12 @@ const fixtureOnly = process.argv.includes('--fixture-only');
 const root = resolve(process.argv.slice(2).find(arg => arg !== '--fixture-only') ?? '.');
 const api = join(root, 'apps/api');
 const cases = verifyModel();
+const overrides = verifyOverrideControls();
+if (process.argv.includes('--model-only')) {
+  console.log(cases + ' bounded cases, 3 SQL controls, ' + overrides + ' parsed override controls: PASS');
+  process.exit(0);
+}
 if (!fixtureOnly) installedAndLock(root, api);
 const sql = generate(api);
-console.error(cases + ' bounded lock policy cases, 3 SQL negative controls, real Drizzle generation: PASS');
+console.error(cases + ' bounded lock policy cases, 3 SQL controls, ' + overrides + ' parsed override controls, real Drizzle generation: PASS');
 console.log(sql);

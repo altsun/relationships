@@ -7,7 +7,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const pinned = '0.28.2';
 const expected = 'CREATE TABLE "verify_records" ( "id" integer PRIMARY KEY NOT NULL, "label" text NOT NULL );';
@@ -82,9 +83,21 @@ function installedAndLock(root, api) {
   const section = lock.split(/^packages:[ \t]*\r?$/m)[1]?.split(/^snapshots:[ \t]*\r?$/m)[0];
   assert(section, 'pnpm package section not found');
   const versions = [...section.matchAll(/^ {2}['"]?esbuild@([^'":\r\n]+)['"]?:[ \t]*\r?$/gm)].map(m => m[1]);
-  // Follow pnpm's actual package links. Some dependency package manifests
-  // are not public subpath exports and cannot be read via require.resolve.
-  const dependency = (parent, name) => realpathSync(join(dirname(parent), name));
+  // Follow Node's search order without assuming a scoped path layout or
+  // that a package exports package.json. Stop if resolution escapes the tree.
+  const dependency = (parent, name) => {
+    const search = createRequire(join(parent, 'package.json')).resolve.paths(name);
+    for (const directory of search ?? []) {
+      let found;
+      try { found = realpathSync(join(directory, name)); }
+      catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+      const within = relative(realpathSync(root), found);
+      assert(within && !isAbsolute(within) && !within.startsWith('..' + sep) && within !== '..',
+        'resolved ' + name + ' outside candidate: ' + within);
+      return found;
+    }
+    throw new Error('Missing installed dependency: ' + name);
+  };
   const version = (directory, name) => {
     const metadata = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
     assert.equal(metadata.name, name);

@@ -74,8 +74,9 @@ function assertOverrides(root) {
     assert.equal(overrides[selector], pinned, 'missing or unpinned override: ' + selector);
   }
   for (const selector of Object.keys(overrides)) {
-    const target = selector.split('>').at(-1).trim();
-    if (/^esbuild(?:@|$)/.test(target)) {
+    // Match a named selector component without splitting SemVer comparators
+    // such as >=. Any additional rule involving esbuild is outside scope.
+    if (/(?:^|>)\s*esbuild(?=\s*(?:@|$))/.test(selector)) {
       assert(pathSelectors.includes(selector), 'extra esbuild override is outside scope: ' + selector);
     }
   }
@@ -93,6 +94,9 @@ function verifyOverrideControls() {
     [valid + '\n  esbuild: 0.28.2\n', /extra esbuild override.*esbuild/],
     [valid + '\n  # Not a standalone key.\n  "another-package>esbuild": 0.28.2\n', /extra esbuild override/],
     [valid + '\n  "esbuild@<0.28.1": 0.28.2\n', /extra esbuild override/],
+    [valid + '\n  "esbuild@>=0.28.1": 0.28.2\n', /extra esbuild override/],
+    [valid + '\n  "another-package>esbuild@>=0.28.1": 0.28.2\n', /extra esbuild override/],
+    [valid + '\n  "another-package@>=1.0.0>other-library@>=2.0.0": 2.1.0\n', null],
     [valid.replace("'drizzle-kit@0.31.11>esbuild': 0.28.2", "'drizzle-kit@0.31.11>esbuild': 0.28.1"),
       /missing or unpinned override/],
   ];

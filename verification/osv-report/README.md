@@ -16,6 +16,19 @@ active npm record with an identity and affected versions or ranges. Cross-ecosys
 records are allowed. This is not full OSV schema validation or authentication
 beyond the official HTTPS source; unsupported future schemas visibly fail closed.
 
+One reviewed OSV mirror record (`GSD-2022-1000008`, npm `faker.js`) lacks affected
+versions and ranges. The exact canonical ZIP entry and SHA-256 are recognized only
+when the nonempty committed inventory excludes `faker.js`. It cannot supply the
+required usable advisory. A changed, renamed, or potentially applicable record
+still blocks the report. The legacy two-argument `db` verifier form is rejected.
+The 38 new controls cover missing/affected inventory, mutated bytes, wrong path,
+only unusable witness, and malformed advisory structure even with a matching digest.
+For exact public snapshot verification, use OSV npm mirror `1.0.0-20261217` ZIP
+SHA-256 `e645798f0b91db0568982d05ef7d1d165c0441cebba88cb086eb15fb7ea2584b`.
+Use the exact archive with a synthetic fresh Last-Modified header to exercise
+schema compatibility without claiming the actual publisher response was validated.
+Run `python3 verification/osv-report/check.py db HEADERS ZIP pnpm-lock.yaml`.
+
 - **FINDINGS:** complete receipt containing known advisories; advisory only.
 - **NO KNOWN FINDINGS:** complete receipt with none known in the accepted database.
 - **NOT SCANNED:** unavailable or invalid database/tool, unsupported/empty lock,

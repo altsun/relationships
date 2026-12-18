@@ -1,6 +1,7 @@
 """Verify Relationships' offline OSV receipts without exposing package names."""
 import datetime as dt
 import email.utils
+from hashlib import sha256
 from copy import deepcopy
 from io import BytesIO
 from itertools import product
@@ -138,7 +139,22 @@ def timestamp(value):
     dt.datetime.fromisoformat(value)
 
 
-def advisory_has_active_npm(content):
+GSD_RECORD = "GSD-2022-1000008"
+GSD_NPM_NAME = "faker.js"
+GSD_SHA256 = "9e0ee2d4b16a78a94c0260eecc478588daa3bb22c0b5bd6c614cd6e719a2d63c"
+
+
+def permit_reviewed_no_range(member, content, expected, digest):
+    """Exclude only this exact unusable record when it cannot affect the lock."""
+    return (
+        bool(expected)
+        and member == GSD_RECORD + ".json"
+        and all(name != GSD_NPM_NAME for name, _ in expected)
+        and sha256(content).hexdigest() == digest
+    )
+
+
+def advisory_has_active_npm(content, *, reviewed_no_range=False):
     """Conservative OSV shape check, not a complete schema or match validator."""
     record = json.loads(
         content.decode("utf-8"), object_pairs_hook=unique_json_keys, parse_constant=invalid_json_constant
@@ -190,12 +206,21 @@ def advisory_has_active_npm(content):
             raise ValueError("malformed npm ranges")
         if not withdrawn:
             if not versions and not ranges:
+                if reviewed_no_range and (
+                    record["id"] == GSD_RECORD
+                    and len(affected) == 1
+                    and package["name"] == GSD_NPM_NAME
+                    and package.get("purl") == "pkg:npm/faker.js"
+                    and "versions" not in entry
+                    and "ranges" not in entry
+                ):
+                    continue  # The identified npm package is absent from the exact lock.
                 raise ValueError("npm advisory has no affected versions or ranges")
             active_npm = True
     return active_npm
 
 
-def database_accepted(headers, now, archive):
+def database_accepted(headers, now, archive, expected=None, *, reviewed_digest=GSD_SHA256):
     values = [
         line.partition(":")[2].strip()
         for line in headers.splitlines()
@@ -221,7 +246,13 @@ def database_accepted(headers, now, archive):
                     if not member.is_dir() and member.filename.endswith(".json"):
                         if member.file_size > 8 * 1024 * 1024:
                             return False
-                        active_npm |= advisory_has_active_npm(data.read())
+                        content = data.read()
+                        active_npm |= advisory_has_active_npm(
+                            content,
+                            reviewed_no_range=permit_reviewed_no_range(
+                                member.filename, content, expected, reviewed_digest
+                            ),
+                        )
                     else:
                         while data.read(65536):
                             pass  # Verify CRC without extracting or buffering other members.
@@ -365,7 +396,48 @@ packages:
         modified = now - dt.timedelta(days=age)
         header = "Last-Modified: " + email.utils.format_datetime(modified, usegmt=True)
         assert database_accepted(header, now, BytesIO(archives[case])) is ((age, case) in accepted), (age, case)
-    print(f"{cases} bounded receipt cases, 9 extraction cases and 52 database controls passed")
+    # A separate oracle expects acceptance only for the named, unchanged witness,
+    # when unrelated to a nonempty lock and accompanied by a usable advisory.
+    target = {"ecosystem": "npm", "name": "faker.js", "purl": "pkg:npm/faker.js"}
+    witness = {"id": "GSD-2022-1000008", "modified": stamp, "affected": [{"package": target}]}
+    reviewed = json.dumps(witness).encode()
+    fixture_hash = sha256(reviewed).hexdigest()
+    fresh = "Last-Modified: " + email.utils.format_datetime(now, usegmt=True)
+    for right_path, exact_bytes, unrelated, present, usable in product((False, True), repeat=5):
+        path = "GSD-2022-1000008.json" if right_path else "other/GSD-2022-1000008.json"
+        data = reviewed if exact_bytes else reviewed + b" "
+        expected = {("different", "1.0.0")} if unrelated else {("faker.js", "1.0.0")}
+        if not present:
+            expected = set()
+        buffer = BytesIO()
+        with zipfile.ZipFile(buffer, "w") as z:
+            z.writestr(path, data)
+            if usable:
+                z.writestr("usable.json", json.dumps(active).encode())
+        buffer.seek(0)
+        assert database_accepted(
+            fresh, now, buffer, expected, reviewed_digest=fixture_hash
+        ) is all((right_path, exact_bytes, unrelated, present, usable))
+
+    # Even a synthetic digest match cannot bypass canonical advisory structure.
+    for mutated in (
+        {**witness, "id": "OTHER"},
+        {**witness, "affected": [{"package": {**target, "name": "elsewhere"}}]},
+        {**witness, "affected": [{"package": {**target, "purl": "pkg:npm/other"}}]},
+        {**witness, "affected": [{"package": target, "versions": []}]},
+        {**witness, "affected": [{"package": target}, {"package": target}]},
+        {**witness, "modified": "not-a-date"},
+    ):
+        data = json.dumps(mutated).encode()
+        buffer = BytesIO()
+        with zipfile.ZipFile(buffer, "w") as z:
+            z.writestr("GSD-2022-1000008.json", data)
+            z.writestr("usable.json", json.dumps(active).encode())
+        buffer.seek(0)
+        assert not database_accepted(
+            fresh, now, buffer, single, reviewed_digest=sha256(data).hexdigest()
+        )
+    print(f"{cases} bounded receipt cases, 9 extraction cases, 52 database controls and 38 scoped record controls passed")
 
 
 def main(args):
@@ -374,8 +446,11 @@ def main(args):
         return 0
     try:
         command, *paths = args
-        if command == "db" and len(paths) == 2:
-            accepted = database_accepted(read_text(paths[0]), dt.datetime.now(dt.timezone.utc), Path(paths[1]))
+        if command == "db" and len(paths) == 3:
+            expected = registry_inventory(read_text(paths[2]))
+            accepted = database_accepted(
+                read_text(paths[0]), dt.datetime.now(dt.timezone.utc), Path(paths[1]), expected
+            )
             return 0 if accepted else 2
         if command == "inventory" and len(paths) == 1:
             print(f"{len(registry_inventory(read_text(paths[0])))} locked registry identities")

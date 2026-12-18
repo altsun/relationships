@@ -49,7 +49,8 @@ function validateConfig(text) {
 }
 
 // Guard the existing job, ordering, triggers and privileges. In particular,
-// no if/continue-on-error may silently bypass the installed compatibility gate.
+// no if/continue-on-error may silently bypass the installed compatibility gate
+// or the offline OSV policy fixtures.
 const expectedWorkflow = `name: Relationships checks
 on:
   pull_request:
@@ -65,6 +66,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Verify offline OSV report policy
+        run: python3 verification/osv-report/check.py
       - uses: actions/setup-node@v7
         with:
           node-version: '${ciMajor}'
@@ -378,6 +381,9 @@ function inputRegressions(data, resolved) {
     d => { d.lock = d.lock.replace(`(@types/node@${resolved})`, '(@types/node@99.0.0)'); },
     d => { d.lock = d.lock.replace("      '@types/node': " + reviewedEngines, "      '@types/node': >=99.0.0"); },
     d => { d.lock = viteEngineMutation(d.lock); },
+    d => { d.workflow = d.workflow.replace(/      - name: Verify offline OSV report policy\n        run: [^\n]+\n/, ''); },
+    d => { d.workflow = d.workflow.replace('        run: python3 verification/osv-report/check.py', '        if: false\n        run: python3 verification/osv-report/check.py'); },
+    d => { d.workflow = d.workflow.replace('        run: python3 verification/osv-report/check.py', '        continue-on-error: true\n        run: python3 verification/osv-report/check.py'); },
     d => { d.workflow = d.workflow.replace("node-version: '24'", "node-version: '26'"); },
     d => { d.workflow = d.workflow.replace('check.mjs --installed', 'check.mjs'); },
     d => { d.workflow = d.workflow.replace('pnpm install --frozen-lockfile', 'pnpm install'); },

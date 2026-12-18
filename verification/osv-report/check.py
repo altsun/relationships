@@ -220,7 +220,7 @@ def advisory_has_active_npm(content, *, reviewed_no_range=False):
     return active_npm
 
 
-def database_accepted(headers, now, archive, expected=None, *, reviewed_digest=GSD_SHA256):
+def recent_database(headers, now):
     values = [
         line.partition(":")[2].strip()
         for line in headers.splitlines()
@@ -230,8 +230,15 @@ def database_accepted(headers, now, archive, expected=None, *, reviewed_digest=G
         return False
     try:
         stamp = email.utils.parsedate_to_datetime(values[0])
-        if stamp.tzinfo is None or not dt.timedelta() <= now - stamp <= dt.timedelta(days=7):
-            return False
+        return stamp.tzinfo is not None and dt.timedelta() <= now - stamp <= dt.timedelta(days=7)
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
+def database_accepted(headers, now, archive, expected=None, *, reviewed_digest=GSD_SHA256):
+    if not recent_database(headers, now):
+        return False
+    try:
         with zipfile.ZipFile(archive) as db:
             members = db.infolist()
             if (

@@ -46,7 +46,7 @@ jobs:
             --write-out '%{http_code}' https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip) \
             || not_scanned
           test "$status" = 200 || not_scanned
-          timeout 120s python3 verification/osv-report/check.py db "$temp/npm.headers" "$db" || not_scanned
+          timeout 120s python3 verification/osv-report/check.py db "$temp/npm.headers" "$db" "$lock" || not_scanned
 
           # Pull the immutable artifact before scanning. Scanner network and writes are denied.
           docker pull --platform=linux/amd64 "$image" >"$temp/pull.log" 2>&1 || not_scanned

@@ -84,6 +84,11 @@ class Coverage(unittest.TestCase):
     def match(self, r, engine_exit=1):
         return module.verify(LOCK, self.path, self.sha, enc(r), engine_exit)
 
+    def test_two_document_inventory_is_exact_union(self):
+        # PIN is literal: tool is first-document-only, beta is second-only,
+        # and shared alpha must occur once. No receipt or scanner is needed.
+        self.assertSetEqual(module.report.registry_inventory(LOCK.decode("utf-8")), PIN)
+
     def test_expected_identity_and_exact_tuples(self):
         self.make(BASE)
         result, code = self.match(receipt())

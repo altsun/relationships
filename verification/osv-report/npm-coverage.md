@@ -115,10 +115,10 @@ python3 -B verification/osv-report/lock-oracle.py /path/to/manga-reader/pnpm-loc
 | Invariant / verification method | Evidence |
 |---|---|
 | Original policy, malformed receipt, freshness, restricted GSD record exception | Existing check.py, 448 receipt states, 9 extraction cases, 52 database and 38 scoped record controls |
-| Exact tuple equality, both YAML docs, exit and uncertainty | 14 unittest methods, including 192 bounded tuple model states (8 accepted), literal expected advisory sets, false-clean and same-count wrong-ID controls |
+| Exact tuple equality, both YAML docs, exit and uncertainty | 15 unittest methods, including 192 bounded tuple model states (8 accepted), literal expected advisory sets, false-clean and same-count wrong-ID controls |
 | SemVer boundary semantics | 1,512 bounded membership checks against independent set slices, 8 endpoint witnesses including prerelease ordering |
 | Same-run binding, CLI and workflow shell integration | test-runner.py: real local Git, Bash and Python, inert curl/Docker, 17 replay scenarios (2 accepted, 15 rejected); check exact scanner argv and SHA-256s observed by adapter; dirty checkout differs from exported Git blob |
-| Targeted source mutation | 4 mutants: equal counts only, drop first document, ignore ZIP digest, ignore header digest. Each killed on named assertion; no survivors |
+| Targeted source mutation | 4 mutants: equal counts only, drop first document, ignore ZIP digest, ignore header digest. Each killed by its single exact named `FAIL:` header; no survivors. Attribution itself passes one positive and six negative controls, including unrelated FAIL plus named ERROR. The two-document witness asserts the literal package union before parsing any scanner receipt. |
 | Actual generated lock inventory | Optional PyYAML mapping parser (duplicate keys rejected), independent final-@ split, exact equality with line-oriented reader; all actual pins strict SemVer. Also inspect actual resolution keys and snapshot base keys. |
 | Manual-only / advisory-only | Compare workflow trigger/permissions/concurrency/job guard/checkout with baseline; replay finding/no-match both exit 0; mismatches and operational errors exit 2 |
 

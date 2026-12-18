@@ -7,8 +7,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 const pinned = '0.28.2';
 const expected = 'CREATE TABLE "verify_records" ( "id" integer PRIMARY KEY NOT NULL, "label" text NOT NULL );';
@@ -83,11 +82,19 @@ function installedAndLock(root, api) {
   const section = lock.split(/^packages:[ \t]*\r?$/m)[1]?.split(/^snapshots:[ \t]*\r?$/m)[0];
   assert(section, 'pnpm package section not found');
   const versions = [...section.matchAll(/^ {2}['"]?esbuild@([^'":\r\n]+)['"]?:[ \t]*\r?$/gm)].map(m => m[1]);
-  const fromKit = createRequire(join(drizzleDir(api), 'package.json'));
-  const fromLoader = createRequire(fromKit.resolve('@esbuild-kit/esm-loader/package.json'));
-  const fromCore = createRequire(fromLoader.resolve('@esbuild-kit/core-utils/package.json'));
-  const direct = fromKit('esbuild/package.json').version;
-  const indirect = fromCore('esbuild/package.json').version;
+  // Follow pnpm's actual package links. Some dependency package manifests
+  // are not public subpath exports and cannot be read via require.resolve.
+  const dependency = (parent, name) => realpathSync(join(dirname(parent), name));
+  const version = (directory, name) => {
+    const metadata = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+    assert.equal(metadata.name, name);
+    return metadata.version;
+  };
+  const kit = drizzleDir(api);
+  const loader = dependency(kit, '@esbuild-kit/esm-loader');
+  const core = dependency(loader, '@esbuild-kit/core-utils');
+  const direct = version(dependency(kit, 'esbuild'), 'esbuild');
+  const indirect = version(dependency(core, 'esbuild'), 'esbuild');
   assert(admissible(direct, indirect, versions),
     'Expected two patched Drizzle paths and only patched esbuild: ' + JSON.stringify({ direct, indirect, versions }));
   assert(versions.includes(pinned), 'installed override version must occur in the lockfile');

@@ -81,6 +81,31 @@ test('actual Clerk verifyToken: pinned key rotation, signature, expiry and audie
   assert.deepEqual(attempts, [], 'pinned-key verification must never attempt network');
 });
 
+test('Clerk compatibility: configured missing/falsy audience is not enforced', async () => {
+  // These are observed SDK compatibility exceptions, not accepted security
+  // policy. The app does not set audience or jwtKey; this test only prevents a
+  // dependency update from changing the exception without an explicit review.
+  const old = makeKey('compatibility_audience_key');
+  const now = Math.floor(Date.now() / 1000);
+  const base = { issuer, audience, clockSkewInMs: 0, jwtKey: old.pem };
+  for (const [label, aud] of [
+    ['missing', undefined], ['null', null], ['false', false],
+    ['zero', 0], ['empty array', []], ['empty string', ''],
+  ]) {
+    const jwt = token(old, { now, claims: { aud } });
+    assert.equal(oracle(jwt, [old], now), false, `strict oracle: ${label}`);
+    await expectToken(jwt, base, true, `configured audience ${label}`);
+    const { audience: _unused, ...withoutAudience } = base;
+    await expectToken(jwt, withoutAudience, true, `no configured audience: ${label}`);
+  }
+  const wrongAudience = token(old, { now, claims: { aud: 'unrelated-audience' } });
+  assert.equal(oracle(wrongAudience, [old], now), false, 'strict oracle: unrelated audience');
+  const { audience: _unused, ...withoutAudience } = base;
+  await expectToken(wrongAudience, { ...base, audience: 'another-audience' }, false, 'explicit mismatch');
+  await expectToken(wrongAudience, withoutAudience, true, 'no configured audience: unrelated');
+  assert.deepEqual(attempts, [], 'compatibility verification must never attempt network');
+});
+
 
 test('actual authenticateRequest with explicit synthetic audience (not production policy)', async () => {
   const old = makeKey('audience_key');

@@ -1,4 +1,4 @@
-"""Replay the actual manual workflow shell using real local Git and inert adapters.
+"""Replay the actual report shell using real local Git and inert adapters.
 
 No Docker daemon, registry, HTTP call, GitHub event or network is used.
 """
@@ -158,6 +158,7 @@ class Runner(unittest.TestCase):
                 wrapper.chmod(0o700)
             proc = subprocess.run(["bash", "-c", shell_from_workflow()], env=env, cwd=repo,
                                   text=True, capture_output=True, timeout=30)
+            self.assertTrue((root/"events").exists(), (case, proc))
             logs = [json.loads(line) for line in (root/"events").read_text().splitlines()]
             self.assertNotIn("SYNTH-", proc.stdout+proc.stderr)
             self.assertNotIn(fx.NAME, proc.stdout+proc.stderr)

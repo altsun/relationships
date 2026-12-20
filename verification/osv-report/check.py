@@ -276,7 +276,165 @@ def read_text(path):
     return path.read_text(encoding="utf-8")
 
 
+
+def verify_workflow_routing(workflow):
+    """Bound the actual workflow's report routing; no scanner or network."""
+    from subprocess import run
+
+    # Guard the YAML subset consumed here and the ordering. Only a grammar-
+    # checked shell suffix/alternation is ever executed from the input.
+    before_paths = """name: Relationships OSV dependency report (advisory)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+"""
+    after_paths = """
+permissions:
+  contents: read
+
+concurrency:
+  group: osv-dependency-report-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.repository == 'altsun/relationships' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require exact main event
+        shell: bash
+        run: |
+"""
+    after_guard = """      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Check offline report policy with synthetic receipts
+        run: |
+          python3 -B verification/osv-report/check.py
+          python3 -B verification/osv-report/test-npm-coverage.py
+          python3 -B verification/osv-report/test-runner.py
+      - name: Report advisories for the committed pnpm lockfile
+        shell: bash
+        run: |
+"""
+    if not workflow.startswith(before_paths) or workflow.count(after_paths) != 1:
+        raise AssertionError("unexpected trigger, privilege, or report job")
+    path_block, rest = workflow[len(before_paths):].split(after_paths, 1)
+    if not re.fullmatch(r"(?:      - '[A-Za-z0-9_./-]+'\n)+", path_block):
+        raise AssertionError("unexpected path filter grammar")
+    configured_paths = re.findall(r"'([^']+)'", path_block)
+    if len(set(configured_paths)) != len(configured_paths):
+        raise AssertionError("duplicate path filter")
+    if rest.count(after_guard) != 1:
+        raise AssertionError("unexpected checkout or report step")
+    guard, scanner = rest.split(after_guard, 1)
+    guard_pattern = r'''          case "\$GITHUB_REPOSITORY:\$GITHUB_REF:\$GITHUB_EVENT_NAME" in
+            [A-Za-z0-9/|:_-]+\) ;;
+            \*\) printf '%s\\n' 'NOT SCANNED \(out-of-scope event\)'; exit 2 ;;
+          esac
+'''
+    if not re.fullmatch(guard_pattern, guard) or any(
+        line.strip() and not line.startswith("          ") for line in scanner.splitlines()
+    ):
+        raise AssertionError("unexpected runner guard or extra executable step")
+
+    # Independent policy oracle. These are the lock, workflow, and every
+    # verifier file executed by the report job. Docs and case aliases must not
+    # count, and a new executed verifier must be added to both lists.
+    watched, unrelated = (
+        (
+            "pnpm-lock.yaml",
+            ".github/workflows/osv-dependency-report.yml",
+            "verification/osv-report/check.py",
+            "verification/osv-report/npm-coverage.py",
+            "verification/osv-report/test-npm-coverage.py",
+            "verification/osv-report/test-runner.py",
+        ),
+        ("docs/README.md", "apps/web/src/index.ts", "PNPM-LOCK.YAML"),
+    )
+    witnesses = watched + unrelated
+    if set(configured_paths) != set(watched):
+        raise AssertionError("unintended scan paths")
+    watched_mask = (1 << len(watched)) - 1
+
+    def expected(repo, ref, event, mask):
+        if (repo, ref) != ("altsun/relationships", "refs/heads/main"):
+            return False
+        if event == "workflow_dispatch":
+            return True
+        return event == "push" and bool(mask & watched_mask)
+
+    cases = admitted = 0
+    for repo, ref, event in product(
+        ("altsun/relationships", "altsun/Relationships", "fork/relationships"),
+        ("refs/heads/main", "refs/heads/MAIN", "refs/heads/feature", "refs/tags/main", "refs/pull/1/merge"),
+        ("push", "workflow_dispatch", "pull_request", "pull_request_target", "schedule"),
+    ):
+        runner = run(
+            ["bash", "--noprofile", "--norc", "-c", guard],
+            env={"GITHUB_REPOSITORY": repo, "GITHUB_REF": ref, "GITHUB_EVENT_NAME": event},
+            capture_output=True, text=True, check=False, timeout=3,
+        )
+        if runner.stderr or (runner.returncode, runner.stdout) not in (
+            (0, ""), (2, "NOT SCANNED (out-of-scope event)\n"),
+        ):
+            raise AssertionError("guard did not return an intentional verdict")
+        # Denials are tested here even if GitHub would skip scheduling the job.
+        if (runner.returncode == 0) != expected(repo, ref, event, 1):
+            raise AssertionError("runner guard changed exact event/repository/ref handling")
+        for mask in range(1 << len(witnesses)):
+            changes = {p for i, p in enumerate(witnesses) if mask & (1 << i)}
+            triggered = event == "workflow_dispatch" or (
+                event == "push" and ref == "refs/heads/main" and bool(changes.intersection(configured_paths))
+            )
+            # GitHub's string expression comparisons are case insensitive.
+            job = repo.lower() == "altsun/relationships" and ref.lower() == "refs/heads/main" and event in (
+                "push", "workflow_dispatch",
+            )
+            actual = triggered and job and runner.returncode == 0
+            if actual != expected(repo, ref, event, mask):
+                raise AssertionError((repo, ref, event, changes))
+            admitted += int(actual)
+            cases += 1
+    if (cases, admitted) != (38400, 1016):
+        raise AssertionError("route policy became vacuous or miscounted")
+    return cases, admitted
+
+
+def workflow_route_controls(workflow):
+    cases, admitted = verify_workflow_routing(workflow)
+    mutations = (
+        ("    branches: [main]", "    branches: [main, feature]", "unexpected trigger"),
+        ("      - 'pnpm-lock.yaml'\n", "", "unintended scan paths"),
+        ("      - 'pnpm-lock.yaml'\n", "      - 'docs/README.md'\n", "unintended scan paths"),
+        ("      - 'verification/osv-report/npm-coverage.py'\n", "", "unintended scan paths"),
+        ("          python3 -B verification/osv-report/test-runner.py\n", "", "unexpected checkout or report step"),
+        ("  contents: read", "  contents: write", "unexpected trigger"),
+        ("            altsun/relationships:refs/heads/main:push|", "            ", "runner guard changed"),
+        ("refs/heads/main:workflow_dispatch) ;;",
+         "refs/heads/main:workflow_dispatch|altsun/relationships:refs/heads/MAIN:workflow_dispatch) ;;",
+         "runner guard changed"),
+        ("          ref: ${{ github.sha }}", "          ref: main", "unexpected checkout"),
+    )
+    for before, after, error in mutations:
+        if workflow.count(before) != 1:
+            raise AssertionError("negative-control anchor drift")
+        try:
+            verify_workflow_routing(workflow.replace(before, after, 1))
+        except AssertionError as exc:
+            if error not in str(exc):
+                raise
+        else:
+            raise AssertionError("workflow mutant survived: " + before)
+    print(f"{cases} bounded routing states, {admitted} positive cases, {len(mutations)} rejected controls")
+
 def self_test():
+    workflow = Path(__file__).resolve().parents[2] / ".github/workflows/osv-dependency-report.yml"
+    workflow_route_controls(workflow.read_text(encoding="utf-8"))
     app = """lockfileVersion: '9.0'
 importers:
   .:

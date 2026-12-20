@@ -1,20 +1,36 @@
 name: Relationships OSV dependency report (advisory)
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/osv-dependency-report.yml'
+      - 'verification/osv-report/check.py'
+      - 'verification/osv-report/npm-coverage.py'
+      - 'verification/osv-report/test-npm-coverage.py'
+      - 'verification/osv-report/test-runner.py'
 
 permissions:
   contents: read
 
 concurrency:
-  group: osv-dependency-report
+  group: osv-dependency-report-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
   report:
-    if: github.repository == 'altsun/relationships' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.repository == 'altsun/relationships' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Require exact main event
+        shell: bash
+        run: |
+          case "$GITHUB_REPOSITORY:$GITHUB_REF:$GITHUB_EVENT_NAME" in
+            altsun/relationships:refs/heads/main:push|altsun/relationships:refs/heads/main:workflow_dispatch) ;;
+            *) printf '%s\n' 'NOT SCANNED (out-of-scope event)'; exit 2 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false

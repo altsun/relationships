@@ -5,17 +5,18 @@
 A complete package inventory can coexist with silently dropped advisory records.
 The material invariant is: do not present an incomplete or mismatched report as
 verified. This is high-risk verification logic (L3), not a new required security
-gate. Only the existing same-repository, main-only workflow_dispatch remains;
-the report runs networkless, read-only and non-root after the existing public
-archive download and pinned-image pull. No package installation or new runtime
-dependency. Matching nonempty advisory sets and matching empty sets both exit
-0. Operationally incomplete evidence (including tuple disagreement) exits 2.
-This is deliberately stricter than the original Agent Ops companion, which kept
-its companion failure separate from the report exit. No automatic remediation,
-blocking on vulnerability count, deployment or raw report upload.
+gate. The existing same-repository, main-only advisory workflow runs on manual
+dispatch and on pushes to `main` that change the lock, workflow, or an executed
+verifier/test file. The report runs networkless, read-only and non-root after
+the public archive download and pinned-image pull. No package installation or
+new runtime dependency. Matching nonempty advisory sets and matching empty sets
+both exit 0. Operationally incomplete evidence (including tuple disagreement)
+exits 2. This is deliberately stricter than the original Agent Ops companion,
+which kept its companion failure separate from the report exit. No automatic
+remediation, blocking on vulnerability count, deployment or raw report upload.
 
 The previous Relationships `receipt` subcommand remains as an inventory-only
-legacy diagnostic; the manual workflow no longer uses its `NO KNOWN FINDINGS`
+legacy diagnostic; the report workflow no longer uses its `NO KNOWN FINDINGS`
 label. The new label for verified zero tuples is `NO MATCHES IN VERIFIED
 SNAPSHOT`, not a guarantee of no vulnerabilities. For unverified results the
 workflow prints NOT SCANNED and exits 2, even if the scanner claimed findings;
@@ -120,7 +121,7 @@ python3 -B verification/osv-report/lock-oracle.py /path/to/manga-reader/pnpm-loc
 | Same-run binding, CLI and workflow shell integration | test-runner.py: real local Git, Bash and Python, inert curl/Docker, 17 replay scenarios (2 accepted, 15 rejected); check exact scanner argv and SHA-256s observed by adapter; dirty checkout differs from exported Git blob |
 | Targeted source mutation | 4 mutants: equal counts only, drop first document, ignore ZIP digest, ignore header digest. Each killed by its single exact named `FAIL:` header; no survivors. Attribution itself passes one positive and six negative controls, including unrelated FAIL plus named ERROR. The two-document witness asserts the literal package union before parsing any scanner receipt. |
 | Actual generated lock inventory | Optional PyYAML mapping parser (duplicate keys rejected), independent final-@ split, exact equality with line-oriented reader; all actual pins strict SemVer. Also inspect actual resolution keys and snapshot base keys. |
-| Manual-only / advisory-only | Compare workflow trigger/permissions/concurrency/job guard/checkout with baseline; replay finding/no-match both exit 0; mismatches and operational errors exit 2 |
+| Main-only routing / advisory-only | 38,400 bounded event/ref/changed-path states (1,016 admitted); nine rejected routing or policy-step mutants; exact checkout/guard/permissions; both verified finding/no-match exit 0 and all unverified cases exit 2 |
 
 Non-vacuity: the 192-state model enumerates all subsets of a three-tuple
 universe on both sides and each exit in {0,1,2}. An unrelated active record
@@ -168,12 +169,12 @@ actual scanner handling of two-document pnpm v12 lockfiles.
 
 ## Limitations and merge readiness
 
-- Offline synthetic data only for advisories/receipts. No real database ZIP
-  or pinned scanner image available in this environment; their actual
-  end-to-end integration, ProtoJSON decoding, timing on a real large archive,
-  and current advisory completeness are NOT RUN. Future unsupported ranges,
-  Git-only entries, build metadata, alternate lock layout, and repository
-  source resolution are outside the proven contract.
+- The 15 unit tests and 17 shell replays use synthetic advisories and receipts.
+  The separate real-interface check below exercised the pinned scanner, current
+  public archive, and receipt format once. It did not exercise a real advisory
+  finding, a changed lock, or tomorrow's archive. Future unsupported ranges,
+  Git-only entries, build metadata, alternate lock layout, and repository source
+  resolution remain outside the proven contract and fail closed when relevant.
 - The existing pnpm reader is deliberately a line recognizer, not a general
   YAML parser or registry-resolution validator. The optional independent
   structured oracle checks the exact recorded lockfiles; malformed arbitrary
@@ -181,12 +182,51 @@ actual scanner handling of two-document pnpm v12 lockfiles.
 - Tests use the same archive schema and npm version semantics assumptions as
   the original companion. The independent oracle includes literal sets,
   slice membership, and a real YAML parser, not copied comparator logic.
-- Docker/GitHub workflow E2E not executed; no production secrets/data/paid
-  APIs, networked scans, dispatch, merge or deploy. Frontend and application
-  build/tests not applicable: only manual report workflow and verifier change.
-  Security evaluated by exact pin/argv and failure controls; throughput under
-  live ZIP load remains unmeasured (existing bounds plus 120s companion timeout).
-- Candidate is not a remote Git commit. Apply only against the verified
-  baseline or re-evaluate if it changes; rerun affected evidence on final PR
-  HEAD. Fail closed for merge until material real-interface gaps are resolved
-  or permitted exceptions are explicitly approved under the shared policy.
+- The local real-interface check used Docker and the real archive but was not a
+  GitHub-hosted workflow run. No production secrets/data, paid APIs, networked
+  scans, dispatch, merge or deploy were used. Frontend and application tests are
+  not applicable to this report-only change. Security is evaluated by exact
+  pin/argv and failure controls; the observed real-interface scan completed in
+  about 70 seconds and verification took about 12 seconds, leaving margin under
+  the 180-second scan and 120-second verifier timeouts. Larger future archives
+  remain unmeasured beyond the existing bounds.
+- This branch was integrated with `main` at `8411543` after the original offline
+  evidence. The routing oracle, tests, and real-interface check were rerun on
+  that integrated content. Any later code or lock change requires rerunning the
+  affected evidence; a prior snapshot does not establish future completeness.
+
+## Real-interface check (2026-12-20)
+
+After merging `main` at `84115436516a30f3440267b7111d315449cf1fe8` into this
+branch, the pinned scanner was pulled and run locally through the exact
+read-only, network-disabled Docker arguments against the committed lock. The
+official public npm archive was fetched separately over HTTPS. This resolves
+the previous real-interface gap for the current lock and archive snapshot.
+
+- Lock: commit `84115436516a30f3440267b7111d315449cf1fe8`, Git blob
+  `dd237c28f812b3f3ff2dd178bbac5504d21d862e`, SHA-256
+  `59e801dbcbce620dddfe4efd08066cdec9691a2ae31b3a758b0b3b781f087b09`.
+- Independent PyYAML 6.0.4 qualification: 364 package keys, 364 snapshot keys,
+  364 strict-SemVer union pairs, equal to `check.py` inventory and every
+  package resolution is integrity-only.
+- Pinned image:
+  `ghcr.io/google/osv-scanner:v2.8.0@sha256:50fc3820dc8119bb4475c8d2ae4a0c9483b66335595a9e0efa4dad230faa5b90`.
+- Public archive observed then: SHA-256
+  `9d024a799661ce223cda0e0511bd862f391acb48617b1d11ec3d5b65f08d508e`,
+  `Last-Modified: Sun, 20 Dec 2026 13:33:47 GMT`, archive headers SHA-256
+  `33871b509db2466e39524ca9a93491ac59ed14ec1fbb8a0843ca4751f7860783`.
+  This is a dated snapshot, not a stable download identity.
+- Scanner exit 0, empty stderr, receipt SHA-256
+  `a936bdefd370e65e1f677be88d74e89728139de641018028c88bb93a82221dcd`,
+  364 exact npm package rows, zero returned advisory tuples.
+- The merged `npm-coverage.py` reported `NO MATCHES IN VERIFIED SNAPSHOT;
+  TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT`, exit 0, with 234,608 archive advisory
+  IDs, 287 relevant advisory IDs, 581 relevant comparisons, zero unresolved,
+  zero expected tuples, zero scanner tuples, zero missing, and zero unexpected.
+  Only aggregate counts and byte hashes are recorded here.
+
+This is one observed successful zero-match run on real inputs. The real findings
+path, alternate receipt shapes, and later archives are covered only by the
+specified synthetic controls unless separately observed. The GitHub-hosted
+workflow run for the final merged revision is still the deployment-path check;
+local Docker execution is not a substitute for that run or for review.

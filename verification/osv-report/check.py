@@ -220,7 +220,7 @@ def advisory_has_active_npm(content, *, reviewed_no_range=False):
     return active_npm
 
 
-def database_accepted(headers, now, archive, expected=None, *, reviewed_digest=GSD_SHA256):
+def recent_database(headers, now):
     values = [
         line.partition(":")[2].strip()
         for line in headers.splitlines()
@@ -230,8 +230,15 @@ def database_accepted(headers, now, archive, expected=None, *, reviewed_digest=G
         return False
     try:
         stamp = email.utils.parsedate_to_datetime(values[0])
-        if stamp.tzinfo is None or not dt.timedelta() <= now - stamp <= dt.timedelta(days=7):
-            return False
+        return stamp.tzinfo is not None and dt.timedelta() <= now - stamp <= dt.timedelta(days=7)
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
+def database_accepted(headers, now, archive, expected=None, *, reviewed_digest=GSD_SHA256):
+    if not recent_database(headers, now):
+        return False
+    try:
         with zipfile.ZipFile(archive) as db:
             members = db.infolist()
             if (
@@ -306,7 +313,10 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
       - name: Check offline report policy with synthetic receipts
-        run: python3 verification/osv-report/check.py
+        run: |
+          python3 -B verification/osv-report/check.py
+          python3 -B verification/osv-report/test-npm-coverage.py
+          python3 -B verification/osv-report/test-runner.py
       - name: Report advisories for the committed pnpm lockfile
         shell: bash
         run: |
@@ -332,22 +342,31 @@ jobs:
     ):
         raise AssertionError("unexpected runner guard or extra executable step")
 
-    # Independent policy oracle. The first three path witnesses are the only
-    # intended material inputs; docs and case aliases must not count.
+    # Independent policy oracle. These are the lock, workflow, and every
+    # verifier file executed by the report job. Docs and case aliases must not
+    # count, and a new executed verifier must be added to both lists.
     watched, unrelated = (
-        ("pnpm-lock.yaml", ".github/workflows/osv-dependency-report.yml", "verification/osv-report/check.py"),
+        (
+            "pnpm-lock.yaml",
+            ".github/workflows/osv-dependency-report.yml",
+            "verification/osv-report/check.py",
+            "verification/osv-report/npm-coverage.py",
+            "verification/osv-report/test-npm-coverage.py",
+            "verification/osv-report/test-runner.py",
+        ),
         ("docs/README.md", "apps/web/src/index.ts", "PNPM-LOCK.YAML"),
     )
     witnesses = watched + unrelated
     if set(configured_paths) != set(watched):
         raise AssertionError("unintended scan paths")
+    watched_mask = (1 << len(watched)) - 1
 
     def expected(repo, ref, event, mask):
         if (repo, ref) != ("altsun/relationships", "refs/heads/main"):
             return False
         if event == "workflow_dispatch":
             return True
-        return event == "push" and bool(mask & 7)
+        return event == "push" and bool(mask & watched_mask)
 
     cases = admitted = 0
     for repo, ref, event in product(
@@ -381,7 +400,7 @@ jobs:
                 raise AssertionError((repo, ref, event, changes))
             admitted += int(actual)
             cases += 1
-    if (cases, admitted) != (4800, 120):
+    if (cases, admitted) != (38400, 1016):
         raise AssertionError("route policy became vacuous or miscounted")
     return cases, admitted
 
@@ -392,6 +411,8 @@ def workflow_route_controls(workflow):
         ("    branches: [main]", "    branches: [main, feature]", "unexpected trigger"),
         ("      - 'pnpm-lock.yaml'\n", "", "unintended scan paths"),
         ("      - 'pnpm-lock.yaml'\n", "      - 'docs/README.md'\n", "unintended scan paths"),
+        ("      - 'verification/osv-report/npm-coverage.py'\n", "", "unintended scan paths"),
+        ("          python3 -B verification/osv-report/test-runner.py\n", "", "unexpected checkout or report step"),
         ("  contents: read", "  contents: write", "unexpected trigger"),
         ("            altsun/relationships:refs/heads/main:push|", "            ", "runner guard changed"),
         ("refs/heads/main:workflow_dispatch) ;;",

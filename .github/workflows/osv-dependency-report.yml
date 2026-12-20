@@ -7,6 +7,9 @@ on:
       - 'pnpm-lock.yaml'
       - '.github/workflows/osv-dependency-report.yml'
       - 'verification/osv-report/check.py'
+      - 'verification/osv-report/npm-coverage.py'
+      - 'verification/osv-report/test-npm-coverage.py'
+      - 'verification/osv-report/test-runner.py'
 
 permissions:
   contents: read
@@ -33,7 +36,10 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
       - name: Check offline report policy with synthetic receipts
-        run: python3 verification/osv-report/check.py
+        run: |
+          python3 -B verification/osv-report/check.py
+          python3 -B verification/osv-report/test-npm-coverage.py
+          python3 -B verification/osv-report/test-runner.py
       - name: Report advisories for the committed pnpm lockfile
         shell: bash
         run: |
@@ -59,11 +65,25 @@ jobs:
             --write-out '%{http_code}' https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip) \
             || not_scanned
           test "$status" = 200 || not_scanned
+          chmod -R a+rX "$temp/locks" "$temp/db" || not_scanned
+          # Bind the host-local evidence to the exact checkout and staged bytes.
+          # The scanner mounts are read-only; the private host staging tree is
+          # not a publisher signature or protection from a compromised host.
+          commit=$(git rev-parse HEAD) || not_scanned
+          test "$commit" = "$GITHUB_SHA" || not_scanned
+          blob=$(git rev-parse HEAD:pnpm-lock.yaml) || not_scanned
+          test "$(git hash-object -- "$lock")" = "$blob" || not_scanned
+          config="$temp/locks/osv-scanner.toml"
+          headers="$temp/npm.headers"
+          chmod a-w -- "$lock" "$db" "$config" "$headers" || not_scanned
+          lock_sum=$(sha256sum -- "$lock") || not_scanned
+          db_sum=$(sha256sum -- "$db") || not_scanned
+          config_sum=$(sha256sum -- "$config") || not_scanned
+          headers_sum=$(sha256sum -- "$headers") || not_scanned
           timeout 120s python3 verification/osv-report/check.py db "$temp/npm.headers" "$db" "$lock" || not_scanned
 
           # Pull the immutable artifact before scanning. Scanner network and writes are denied.
           docker pull --platform=linux/amd64 "$image" >"$temp/pull.log" 2>&1 || not_scanned
-          chmod -R a+rX "$temp/locks" "$temp/db"
           status=0
           timeout 180s docker run --rm --platform=linux/amd64 --network=none --cap-drop=ALL --read-only \
             --security-opt=no-new-privileges --user 65534:65534 \
@@ -73,5 +93,16 @@ jobs:
             --workdir /locks "$image" scan source --offline --all-packages --format=json --verbosity=warn \
             --config /locks/osv-scanner.toml --lockfile /locks/pnpm-lock.yaml \
             >"$temp/receipt.json" 2>"$temp/scanner.log" || status=$?
-          # A confirmed finding remains advisory; a missing or partial scan stays visibly failed.
-          python3 verification/osv-report/check.py receipt "$status" "$lock" "$temp/receipt.json" "$temp/scanner.log"
+          # A completed comparison (even with findings) is advisory and exits
+          # zero. Mismatch or operationally incomplete evidence must not look
+          # clean. Never print the raw receipt, advisory records or diagnostics.
+          summary=$(timeout 120s python3 -B verification/osv-report/npm-coverage.py \
+            --lock "$lock" --archive "$db" --receipt "$temp/receipt.json" \
+            --engine-exit "$status" --stderr-file "$temp/scanner.log" \
+            --headers "$headers" --config "$config" --commit "$commit" --blob "$blob" --image "$image" \
+            --lock-sha256 "${lock_sum%% *}" --archive-sha256 "${db_sum%% *}" \
+            --config-sha256 "${config_sum%% *}" --headers-sha256 "${headers_sum%% *}" 2>/dev/null) || {
+              printf '%s\n' "${summary:-NOT VERIFIED (companion unavailable)}"
+              not_scanned
+            }
+          printf '%s\n' "$summary"

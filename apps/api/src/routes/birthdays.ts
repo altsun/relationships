@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { getAuth } from "@clerk/hono";
 import { eq, and, isNull, sql } from "drizzle-orm";
-import { db } from "../db";
-import { contacts } from "../db/schema";
+import { db } from "../db/index.js";
+import { contacts } from "../db/schema.js";
 
 const app = new Hono();
 

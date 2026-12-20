@@ -1,0 +1,77 @@
+name: Relationships OSV dependency report (advisory)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/osv-dependency-report.yml'
+      - 'verification/osv-report/check.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: osv-dependency-report-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.repository == 'altsun/relationships' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require exact main event
+        shell: bash
+        run: |
+          case "$GITHUB_REPOSITORY:$GITHUB_REF:$GITHUB_EVENT_NAME" in
+            altsun/relationships:refs/heads/main:push|altsun/relationships:refs/heads/main:workflow_dispatch) ;;
+            *) printf '%s\n' 'NOT SCANNED (out-of-scope event)'; exit 2 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Check offline report policy with synthetic receipts
+        run: python3 verification/osv-report/check.py
+      - name: Report advisories for the committed pnpm lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          image='ghcr.io/google/osv-scanner:v2.8.0@sha256:50fc3820dc8119bb4475c8d2ae4a0c9483b66335595a9e0efa4dad230faa5b90'
+          temp=$(mktemp -d)
+          trap 'rm -rf -- "$temp"' EXIT
+          lock="$temp/locks/pnpm-lock.yaml"
+          db="$temp/db/osv-scalibr/npm/all.zip"
+          mkdir -p "$temp/locks" "$temp/db/osv-scalibr/npm"
+          printf '\n' >"$temp/locks/osv-scanner.toml"
+          not_scanned() { printf '%s\n' 'pnpm-lock.yaml: NOT SCANNED'; exit 2; }
+
+          # Export a regular git blob, not repository files or dirty workspace inputs.
+          test "$(git ls-tree HEAD -- pnpm-lock.yaml | cut -d' ' -f1)" = 100644 || not_scanned
+          git show HEAD:pnpm-lock.yaml >"$lock" || not_scanned
+          python3 verification/osv-report/check.py inventory "$lock" || not_scanned
+
+          # Fetch the official public npm advisory archive, with no source or package data.
+          status=$(curl --silent --fail --proto '=https' --max-time 180 \
+            --max-filesize 536870912 --dump-header "$temp/npm.headers" --output "$db" \
+            --write-out '%{http_code}' https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip) \
+            || not_scanned
+          test "$status" = 200 || not_scanned
+          timeout 120s python3 verification/osv-report/check.py db "$temp/npm.headers" "$db" "$lock" || not_scanned
+
+          # Pull the immutable artifact before scanning. Scanner network and writes are denied.
+          docker pull --platform=linux/amd64 "$image" >"$temp/pull.log" 2>&1 || not_scanned
+          chmod -R a+rX "$temp/locks" "$temp/db"
+          status=0
+          timeout 180s docker run --rm --platform=linux/amd64 --network=none --cap-drop=ALL --read-only \
+            --security-opt=no-new-privileges --user 65534:65534 \
+            --tmpfs /tmp:rw,nosuid,nodev --env HOME=/tmp --env OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/db \
+            --mount "type=bind,src=$temp/locks,dst=/locks,readonly" \
+            --mount "type=bind,src=$temp/db,dst=/db,readonly" \
+            --workdir /locks "$image" scan source --offline --all-packages --format=json --verbosity=warn \
+            --config /locks/osv-scanner.toml --lockfile /locks/pnpm-lock.yaml \
+            >"$temp/receipt.json" 2>"$temp/scanner.log" || status=$?
+          # A confirmed finding remains advisory; a missing or partial scan stays visibly failed.
+          python3 verification/osv-report/check.py receipt "$status" "$lock" "$temp/receipt.json" "$temp/scanner.log"

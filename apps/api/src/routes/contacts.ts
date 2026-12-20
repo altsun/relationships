@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { getAuth } from "@clerk/hono";
 import { eq, and, isNull, isNotNull, or, ilike, inArray } from "drizzle-orm";
-import { db } from "../db";
-import { contacts, contactCategories, categories, contactNotes } from "../db/schema";
-import { contactValues, noteContent, readObject, validUuid } from "../validation";
+import { db } from "../db/index.js";
+import { contacts, contactCategories, categories, contactNotes } from "../db/schema.js";
+import { contactValues, noteContent, readObject, validUuid } from "../validation.js";
 
 const app = new Hono();
 

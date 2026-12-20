@@ -2,7 +2,7 @@ import { createClerkClient, type ClerkClient } from "@clerk/backend";
 import { getAuthObjectForAcceptedToken, type AuthOptions, type GetAuthFnNoRequest } from "@clerk/backend/internal";
 import { getAuth } from "@clerk/hono";
 import { createMiddleware } from "hono/factory";
-import { clerkResponseAction, isAuthorizedSession } from "./auth-policy";
+import { clerkResponseAction, isAuthorizedSession } from "./auth-policy.js";
 
 // Singleton client: reuse the SDK instance across warm requests.
 const clerk = createClerkClient({

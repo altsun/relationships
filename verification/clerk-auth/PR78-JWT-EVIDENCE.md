@@ -1,111 +1,101 @@
-# PR #78: offline Clerk JWT differential gate
+# Clerk JWT verification: current pins and PR #81 differential
 
-## Baseline, source evidence, scope
+## Scope and integration
 
-Reviewed 2026-12-14: PR #78 is open; HEAD
-`672d2c06e8189d239436d774a191d55a6e1d8b36`, base
-`349b91d9c665dc4cf3830093a5b8eebf31f29851`. Existing Relationships checks
-49205434942 and Secret history scan 49205434951 succeeded on that HEAD,
-not on this proposed patch.
+PR #100 landed the current-pin replay of PR #81 on `main`. The later dependency
+update in #102 moved the API to Clerk Backend 3.39.1 and Hono adapter 1.0.7.
+This branch merges current `main` instead of restoring the old #81 pin files.
+It keeps the current-pin rotation and audience tests and adds the compatibility
+observations that were unique to the original #81 test matrix:
 
-- https://github.com/altsun/relationships/pull/78
-- https://github.com/altsun/relationships/actions/runs/49205434942
-- https://github.com/clerk/javascript/blob/@clerk/backend@3.38.0/packages/backend/CHANGELOG.md
-- https://github.com/clerk/javascript/pull/11249
-- https://github.com/clerk/javascript/pull/11225
-- https://github.com/clerk/javascript/blob/@clerk/backend@3.37.0/packages/backend/src/jwt/assertions.ts
-- https://github.com/clerk/javascript/blob/@clerk/backend@3.38.0/packages/backend/src/jwt/assertions.ts
-- https://github.com/clerk/javascript/blob/@clerk/backend@3.38.0/packages/backend/src/tokens/keys.ts
-- https://github.com/clerk/javascript/blob/@clerk/backend@3.38.0/packages/backend/src/tokens/request.ts
+- a configured but missing, null, false, zero, empty-array, or empty-string
+  `aud` is accepted by Clerk;
+- a configured nonempty mismatching string is rejected;
+- omitting the `audience` option accepts every tested `aud`, including wrong ones.
 
-The lock moves Backend 3.37.0 -> 3.38.0, Hono adapter 1.0.3 -> 1.0.4,
-Shared 4.53.0 -> 4.53.1. Compare these two locked workspace graphs rather
-than installing arbitrary transitive dependencies. Existing `check-dependencies.cjs`
-checks exact manifest pins, actual installed versions and backend identity.
-The original real `clerk-auth-jwks.test.cjs` remains unchanged; the existing
-mocked handshake/policy/ownership tests are complementary, not substitutes.
-No runtime code, deployment configuration, lockfile or CI workflow changes.
+These are recorded SDK compatibility limitations, not production policy or a
+security recommendation. The application supplies neither `audience` nor
+`jwtKey`. Pinned-key and explicit-audience options exist only in synthetic
+tests. This change modifies no runtime code, dependency pins, workflows, or
+deployment configuration.
 
-## Expected differential behavior (source-derived, not yet runtime results)
+The existing bounded oracle enumerates 3 signers x 8 trust subsets x 9 audience
+classes x 4 time classes x 2 signature states = 1,728 cases (24 accepted,
+1,704 rejected), with positive controls and five killed oracle faults. The
+actual pinned SDK and middleware fixtures cover overlapping keys, a coalesced
+JWKS refresh, rejection at a protected route, retirement after refresh,
+signature and time failures, handshake behavior, and request-local identity.
+They use ephemeral synthetic keys and intercepted fetch only.
 
-| Input | 3.37.0 | 3.38.0 |
-|---|---|---|
-| Single matching key / valid claims | accept | accept |
-| Both keys as an array or comma list | not both tokens accepted | both accepted |
-| Invalid key entry plus valid key | not required | valid signer accepted |
-| Foreign signature / tampered payload / expired / future nbf | reject | reject |
-| Configured audience, matching string or array | accept | accept |
+## Historical 3.37 -> 3.38 differential executed
+
+The original #81 patch was also checked at its historical dependencies in two
+disposable worktrees on Node 24.24.0 with pnpm 11.25.0:
+
+- baseline `349b91d9c665dc4cf3830093a5b8eebf31f29851` with the original #81
+  test files and oracle copied in: Backend 3.37.0 / adapter 1.0.3;
+- candidate `3f797368fe45c685345dbb90c020e407b48cb08a`: Backend 3.38.0 /
+  adapter 1.0.4.
+
+Each worktree passed `pnpm install --frozen-lockfile` and then
+`pnpm install --frozen-lockfile --offline`, the dependency graph check, the
+oracle, both offline JWT test files with the matching exact-version variables,
+all 71 API tests, and both API and web builds. No test was skipped.
+
+| Observed input | 3.37.0 / 1.0.3 | 3.38.0 / 1.0.4 |
+| --- | --- | --- |
+| Valid token with one matching pinned key | accept | accept |
+| Valid old/new token with both keys as an array | both rejected | both accepted |
+| Valid old/new token with both keys as a comma-separated string | old accepted, new rejected | both accepted |
+| Invalid key entry followed by valid keys | multi-key cases not accepted | valid signer accepted |
+| Foreign signature / tampered payload / expired / future `nbf` | reject | reject |
+| Configured audience, matching string or string array | accept | accept |
 | Configured audience, mismatching string or string array | reject | reject |
-| Configured audience, nonzero number/object/mixed array | accept | reject |
-| Configured audience, missing/null/false/zero/empty array/empty string | legacy bypass | legacy bypass |
-| No configured audience | no audience enforcement | no audience enforcement |
+| Configured audience, nonzero number / object / mixed array | accept | reject |
+| Configured audience, missing / null / false / zero / empty array / empty string | accept | accept |
+| No configured audience, including a wrong `aud` string | accept | accept |
 
-The last two rows are deliberately recorded compatibility limitations, not
-security properties. The app does not configure `audience` or `jwtKey` in
-its middleware. The explicit settings in these tests exercise the SDK only;
-do not activate audience enforcement or pinned keys in production without a
-separate policy decision. The old SDK may fail both multi-key inputs or
-accept only one; the legacy test requires that both are not accepted and
-records the actual outcome. New behavior is the ordinary future regression
-contract; the graph verifier prevents split SDK instances.
+The legacy rotation assertions record the actual old behavior rather than
+assuming that every multi-key encoding fails. This finite differential is not a
+proof of Clerk internals, arbitrary JWT inputs, cache timing under every
+workload, or production authorization. The historical runs were on Windows;
+tests intercepted global fetch before importing Clerk, but those local runs did
+not provide OS-level network isolation. CI runs the current-pin tests on Node 24
+in the repository workflow.
 
-The actual middleware test uses the unchanged default singleton and a fake
-JWKS response. Sequential warm reads, concurrent new-kid misses, overlap,
-retirement after a refresh, signature and expiry rejection, request-local
-identity, real navigation-eligible handshake and public health are covered.
-Do not assume retirement is immediate before the JWKS cache is refreshed.
-Handshake redirects are inspected but never followed; existing mocked tests
-cover malformed states, headers, pending and machine-token rejection.
+## Current-pin verification
 
-## Local executed evidence (Node 22.16.0)
+On current `main` at `84115436516a30f3440267b7111d315449cf1fe8`, the installed
+graph check reports Backend 3.39.1 and adapter 1.0.7 with one backend and
+internal entry. The full integrated API suite passed 92 tests, with zero failed
+or skipped, and both builds passed. The added test exercises the same six
+missing/falsy/empty audience classes and the no-audience case against the
+current SDK. The strict oracle still rejects those invalid audience inputs; the
+separate assertions record the SDK's observed compatibility exception.
 
-`node verification/clerk-auth/jwt-oracle.cjs`: PASS.
-Independent Node crypto verification of actual RS256 signatures, with a
-bounded strict oracle: 3 signers x 8 trust subsets x 9 audience classes x 4
-time classes x 2 tamper classes = 1728 cases (24 accepted, 1704 rejected).
-Five mutations are rejected: skipSignature 72, firstOnly 10, skipExpiry 24,
-skipAudience 84, skipAudienceType 12 counterexamples. These counts are
-computed on generated ephemeral keys; no private material is persisted.
-The oracle uses a stricter audience contract than the SDK's compatibility
-exceptions and tests those exceptions separately. This is finite exhaustive
-verification over the specified fixture domains, not proof of all JWTs,
-cryptography, Clerk internals, or production configuration.
+The historic [PR #81 check run](https://github.com/altsun/relationships/actions/runs/49277090838/job/151609951755)
+covered only 3.38.0 / 1.0.4. [PR #100](https://github.com/altsun/relationships/pull/100)
+landed the current-pin replay, and this branch records the now-executed
+3.37.0 -> 3.38.0 differential and the remaining compatibility guard.
 
-`node --check` passed for both new test files. Real package tarballs, pnpm,
-and Node 24 were not available in the local environment. The two SDK tests,
-full API suite, dependency graph and builds have NOT been executed on this
-patch. The existing green runs do not cover these files. No claim of
-runtime compatibility or merge readiness is made.
+## Reproduce
 
-## Required offline acceptance
+For the routine current-pin tests on Node 24 and locked dependencies:
 
-Use two disposable worktrees at base and HEAD (exact commits above). Copy
-these four added files into each worktree without changing its lockfile.
-Use Node 24, pnpm 11.25.0, with a complete prepopulated pnpm cache. On Windows
-use an isolated VM or equivalent network-disabled environment; on Linux use
-an isolated container with no network. Remove real environment variables,
-.env files and credentials. Never run a migration, deploy, or follow a
-handshake redirect. Tests replace global fetch before Clerk is imported;
-OS isolation additionally prevents transport bypass. If cache is missing,
-stop; never fall back to live Clerk or automatic online installation.
-
-From each worktree root:
-
-```
-pnpm install --frozen-lockfile --offline
+```sh
+pnpm install --frozen-lockfile
 node verification/clerk-auth/check-dependencies.cjs
 node verification/clerk-auth/jwt-oracle.cjs
-pnpm --filter api exec node --import tsx --test test/clerk-auth-jwt-matrix.test.cjs test/clerk-auth-jwks-rotation.test.cjs
-pnpm --filter api exec node --import tsx --test 'test/*.test.cjs'
-pnpm build:api
-pnpm build:web
+pnpm --filter api exec node --import tsx --test \
+  test/clerk-auth-jwt-matrix.test.cjs test/clerk-auth-jwks-rotation.test.cjs
 ```
 
-For exact differential evidence, set `RELATIONSHIPS_EXPECT_CLERK_BACKEND`
-and `RELATIONSHIPS_EXPECT_CLERK_ADAPTER` to 3.37.0/1.0.3 in the base worktree
-and 3.38.0/1.0.4 in the candidate worktree before running tests. Save the
-version graph, runtime versions, TAP logs, builds and oracle JSON for each
-worktree. Report any unexpected result as a blocker; do not relax an
-assertion merely to make CI green. CI already discovers `test/*.test.cjs`.
-No dispatch or remote changes have been performed. User approval and a
-fresh HEAD check are required before writing to PR #78.
+For exact installed-pin checks, also set both
+`RELATIONSHIPS_EXPECT_CLERK_BACKEND=3.39.1` and
+`RELATIONSHIPS_EXPECT_CLERK_ADAPTER=1.0.7`; supplying only one is rejected.
+The historical differential used the two commits above in separate disposable
+worktrees. The baseline needs the same `jwt-oracle.cjs` and two test files from
+`3f79736` copied into it without changing its lockfile. Use
+`3.37.0` / `1.0.3` and `3.38.0` / `1.0.4` respectively in the two exact-pin
+variables above. Remove real Clerk/Neon environment variables and `.env` files
+before synthetic tests; never follow the handshake redirect or use live records.

@@ -12,11 +12,15 @@ const attempts = [];
 globalThis.fetch = async () => { attempts.push('unexpected-fetch'); throw new Error('Offline: network forbidden'); };
 const graph = readGraph();
 verify(graph);
-// Future dependency PRs must preserve the current behavior, not match a stale
-// version literal. Historical comparison runs can require exact installed pins.
-if (process.env.RELATIONSHIPS_EXPECT_CLERK_BACKEND) assert.equal(graph.backendInstalled, process.env.RELATIONSHIPS_EXPECT_CLERK_BACKEND);
-if (process.env.RELATIONSHIPS_EXPECT_CLERK_ADAPTER) assert.equal(graph.adapterInstalled, process.env.RELATIONSHIPS_EXPECT_CLERK_ADAPTER);
-const modern = graph.backendInstalled !== '3.37.0';
+// Keep the routine behavior gate version-neutral; an evidence replay requires
+// both independently supplied installed-version expectations or neither.
+const expectedBackend = process.env.RELATIONSHIPS_EXPECT_CLERK_BACKEND;
+const expectedAdapter = process.env.RELATIONSHIPS_EXPECT_CLERK_ADAPTER;
+assert.equal(Boolean(expectedBackend), Boolean(expectedAdapter), 'supply both Clerk pins for an exact-version replay');
+if (expectedBackend && expectedAdapter) {
+  assert.equal(graph.backendInstalled, expectedBackend, 'unexpected Clerk Backend version');
+  assert.equal(graph.adapterInstalled, expectedAdapter, 'unexpected Clerk adapter version');
+}
 const { verifyToken, createClerkClient } = require('@clerk/backend');
 
 async function expectToken(jwt, options, expected, label) {
@@ -50,52 +54,56 @@ test('actual Clerk verifyToken: pinned key rotation, signature, expiry and audie
   await run(validOld, [next], next.pem, false, 'retired old key');
   for (const [jwt, label] of [[invalidSignature, 'foreign signature with known kid'], [tamper(validOld), 'tampered payload'], [expired, 'expired'], [future, 'future nbf']]) {
     await run(jwt, [old], old.pem, false, label);
-    if (modern) await run(jwt, [old, next], [old.pem, next.pem], false, `multi-key ${label}`);
+    await run(jwt, [old, next], [old.pem, next.pem], false, `multi-key ${label}`);
   }
-  if (modern) {
-    for (const keyOption of [[old.pem, next.pem], [next.pem, old.pem], `${old.pem},${next.pem}`, ['not-a-public-key', old.pem, next.pem]]) {
-      await run(validOld, [old, next], keyOption, true, 'overlap accepts old');
-      await run(validNew, [old, next], keyOption, true, 'overlap accepts new');
-    }
-    await run(validOld, [], ['not-a-public-key'], false, 'invalid keys only');
-  } else {
-    // The documented legacy contract is that multi-key rotation does not work.
-    // Record both observed outcomes rather than assuming every PEM encoding fails.
-    for (const [name, jwtKey] of [['array', [old.pem, next.pem]], ['comma', `${old.pem},${next.pem}`]]) {
-      const outcomes = [];
-      for (const jwt of [validOld, validNew]) {
-        outcomes.push(await Promise.resolve().then(() => verifyToken(jwt, { ...base, jwtKey })).then(() => true, () => false));
-      }
-      assert.ok(!outcomes.every(Boolean), `legacy unexpectedly supports ${name} rotation`);
-      console.log(JSON.stringify({ backend: graph.backendInstalled, legacyRotation: name, outcomes }));
-    }
+  for (const keyOption of [[old.pem, next.pem], [next.pem, old.pem], `${old.pem},${next.pem}`, ['not-a-public-key', old.pem, next.pem]]) {
+    await run(validOld, [old, next], keyOption, true, 'overlap accepts old');
+    await run(validNew, [old, next], keyOption, true, 'overlap accepts new');
   }
-  // Literal, independent case expectations based on the tagged source and a strict oracle.
-  // Missing/falsy/empty aud are compatibility observations, not a security guarantee.
+  await run(validOld, [], ['not-a-public-key'], false, 'invalid keys only');
+
+  // Exercise normal validity controls under a deliberately configured audience.
+  // The application does not set this option; this is not an application policy.
   const cases = [
-    ['string match', audience, true, true, true],
-    ['array match', ['other', audience], true, true, true],
-    ['string mismatch', 'other', false, false, false],
-    ['array mismatch', ['other'], false, false, false],
-    ['number', 7, false, true, false],
-    ['object', { value: audience }, false, true, false],
-    ['mixed array', [audience, 7], false, true, false],
-    ['missing', undefined, false, true, true],
-    ['null', null, false, true, true],
-    ['empty array', [], false, true, true],
-    ['false', false, false, true, true],
-    ['zero', 0, false, true, true],
-    ['empty string', '', false, true, true],
+    ['string match', audience, true],
+    ['array match', ['other', audience], true],
+    ['string mismatch', 'other', false],
+    ['array mismatch', ['other'], false],
+    ['number', 7, false],
+    ['object', { value: audience }, false],
+    ['mixed array', [audience, 7], false],
   ];
-  for (const [label, aud, strict, before, after] of cases) {
+  for (const [label, aud, expected] of cases) {
     const jwt = token(old, { now, claims: { aud } });
-    assert.equal(oracle(jwt, [old], now), strict, `strict oracle: ${label}`);
-    await expectToken(jwt, { ...base, jwtKey: old.pem }, modern ? after : before, label);
-    // Actual production middleware omits audience. Do not silently impose a new policy.
-    const { audience: _unused, ...withoutAudience } = base;
-    await expectToken(jwt, { ...withoutAudience, jwtKey: old.pem }, true, `no configured audience: ${label}`);
+    assert.equal(oracle(jwt, [old], now), expected, `strict oracle: ${label}`);
+    await expectToken(jwt, { ...base, jwtKey: old.pem }, expected, label);
   }
   assert.deepEqual(attempts, [], 'pinned-key verification must never attempt network');
+});
+
+test('Clerk compatibility: configured missing/falsy audience is not enforced', async () => {
+  // These are observed SDK compatibility exceptions, not accepted security
+  // policy. The app does not set audience or jwtKey; this test only prevents a
+  // dependency update from changing the exception without an explicit review.
+  const old = makeKey('compatibility_audience_key');
+  const now = Math.floor(Date.now() / 1000);
+  const base = { issuer, audience, clockSkewInMs: 0, jwtKey: old.pem };
+  for (const [label, aud] of [
+    ['missing', undefined], ['null', null], ['false', false],
+    ['zero', 0], ['empty array', []], ['empty string', ''],
+  ]) {
+    const jwt = token(old, { now, claims: { aud } });
+    assert.equal(oracle(jwt, [old], now), false, `strict oracle: ${label}`);
+    await expectToken(jwt, base, true, `configured audience ${label}`);
+    const { audience: _unused, ...withoutAudience } = base;
+    await expectToken(jwt, withoutAudience, true, `no configured audience: ${label}`);
+  }
+  const wrongAudience = token(old, { now, claims: { aud: 'unrelated-audience' } });
+  assert.equal(oracle(wrongAudience, [old], now), false, 'strict oracle: unrelated audience');
+  const { audience: _unused, ...withoutAudience } = base;
+  await expectToken(wrongAudience, { ...base, audience: 'another-audience' }, false, 'explicit mismatch');
+  await expectToken(wrongAudience, withoutAudience, true, 'no configured audience: unrelated');
+  assert.deepEqual(attempts, [], 'compatibility verification must never attempt network');
 });
 
 
@@ -108,7 +116,7 @@ test('actual authenticateRequest with explicit synthetic audience (not productio
   });
   for (const [label, aud, expected] of [
     ['matching', audience, true], ['wrong', 'other', false],
-    ['mixed', [audience, 7], !modern], ['number', 7, !modern],
+    ['mixed', [audience, 7], false], ['number', 7, false],
   ]) {
     const jwt = token(old, { claims: { aud } });
     const state = await client.authenticateRequest(new Request('https://app.fixture.invalid/api/probe', {

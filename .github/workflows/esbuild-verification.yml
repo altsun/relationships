@@ -1,0 +1,41 @@
+name: Drizzle esbuild verification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - apps/api/package.json
+      - verification/esbuild/**
+      - .github/workflows/esbuild-verification.yml
+  push:
+    branches: [main]
+    paths:
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - apps/api/package.json
+      - verification/esbuild/**
+      - .github/workflows/esbuild-verification.yml
+permissions:
+  contents: read
+jobs:
+  verify-esbuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install the repository pnpm version
+        run: npm install --global pnpm@11.25.0
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check patched paths and isolated generated SQL
+        run: |
+          git rev-parse HEAD
+          node verification/esbuild/check.mjs .

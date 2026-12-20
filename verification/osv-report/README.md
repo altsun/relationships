@@ -1,9 +1,20 @@
 # Relationships offline dependency report
 
-**Risk: L2.** An advisory scan supplements existing Snyk and secret checks.
-It is opt-in on main only, with no schedule, new merge gate, SARIF upload,
-secrets, paid service, or deploy step. Ordinary CI runs only the synthetic
-policy check, not a scan of the real repository.
+**Risk: L3** for scanner routing and isolation. An advisory scan supplements
+existing Snyk and secret checks. It runs after pushes to `main` that change the
+tracked lockfile, this report workflow, or the executable report verifier.
+Manual dispatch on `main` remains available. There is no schedule, real
+PR scan, new merge gate, SARIF upload, secret, paid service, or deploy step.
+Ordinary PR CI runs only the synthetic policy check. Do not make this
+path-filtered report a required PR check.
+
+The job checks exact case-sensitive repository, event, and full branch ref
+before checkout. It checks out the event SHA, not the moving branch. Push and
+manual runs have separate concurrency groups. A newer event may supersede a
+pending run of the same event kind; an already-running job is not canceled.
+GitHub's event delivery and changed-file diff limits apply; if an expected
+run is missing, check the exact commit and use manual dispatch on `main`
+when appropriate.
 
 The workflow follows the pinned [Agent Ops pilot](https://github.com/altsun/agent-ops/pull/75).
 It validates the official public npm archive, exports only the committed
@@ -34,7 +45,14 @@ Run `python3 verification/osv-report/check.py db HEADERS ZIP pnpm-lock.yaml`.
 - **NOT SCANNED:** unavailable or invalid database/tool, unsupported/empty lock,
   diagnostics, incomplete inventory, or inconsistent output; exits nonzero.
 
-Run from the root with Python 3.12+: python3 verification/osv-report/check.py.
+Run from the root with Python 3.12+ and Bash:
+`python3 verification/osv-report/check.py`.
+The verifier binds the actual workflow's route/permissions and executes its
+guard in Bash. An independent event/ref and changed-path truth table
+enumerates 4,800 bounded states (120 positive) and rejects seven targeted
+mutants, including an added uppercase branch exception and drifting checkout
+ref. This is a bounded routing result, not a proof of GitHub event delivery
+or a new live scan of the repository.
 To check the selected lock shape: python3 verification/osv-report/check.py inventory pnpm-lock.yaml.
 The lockfile validation only covers registry identities in pnpm v9, including
 its boot/project two-document form. The exact admitted inventory must equal

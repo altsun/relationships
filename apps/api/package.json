@@ -14,8 +14,8 @@
     "node": "24.x"
   },
   "dependencies": {
-    "@clerk/backend": "3.39.1",
-    "@clerk/hono": "1.0.7",
+    "@clerk/backend": "3.41.0",
+    "@clerk/hono": "1.0.9",
     "@hono/node-server": "^2.1.13",
     "@neondatabase/serverless": "^1.2.2",
     "@types/ws": "^8.18.2",

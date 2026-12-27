@@ -19,6 +19,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <Link
         key={to}
         to={to}
+        aria-current={active ? "page" : undefined}
         className={cn(
           "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap",
           active

@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import type { Contact, Category } from "@/types";
+import { isCategoryFilterPressed } from "./categoryFilterState";
 
 export default function ContactsPage() {
   const { getToken }   = useAuth();
@@ -89,6 +90,7 @@ export default function ContactsPage() {
             variant={activeCatId === undefined ? "default" : "outline"}
             size="sm"
             onClick={() => setActiveCatId(undefined)}
+            aria-pressed={isCategoryFilterPressed(activeCatId, undefined)}
             className="rounded-full text-xs h-7"
           >
             <Tag size={11} /> Tất cả
@@ -97,6 +99,7 @@ export default function ContactsPage() {
             <button
               key={cat.id}
               onClick={() => toggleCat(cat.id)}
+              aria-pressed={isCategoryFilterPressed(activeCatId, cat.id)}
               className={`rounded-full leading-[0] outline-2 outline-offset-2 transition-all ${
                 activeCatId === cat.id ? "opacity-100 scale-105" : "opacity-70 hover:opacity-90"
               }`}

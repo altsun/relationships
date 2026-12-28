@@ -11,6 +11,8 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 500));
 async function check() {
   await settle();
   const input = host.querySelector('input[type="text"]');
+  // computedRole/computedName need --enable-blink-features=ComputedAccessibilityInfo.
+  if (!("computedName" in input)) throw Error("Computed accessibility info unavailable");
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
   for (const value of ["", "Bình", ""]) {
     if (value !== input.value) {
@@ -18,8 +20,11 @@ async function check() {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       await settle();
     }
-    if (!input.isConnected || input.getAttribute("aria-label") !== "Tìm liên hệ theo tên hoặc số điện thoại") {
-      throw Error("Missing contact search label");
+    if (!input.isConnected || input.computedRole !== "textbox") {
+      throw Error("Wrong accessible role: " + input.computedRole);
+    }
+    if (input.computedName !== "Tìm liên hệ theo tên hoặc số điện thoại") {
+      throw Error("Wrong accessible name: " + input.computedName);
     }
     if (input.value !== value || window.queries.at(-1) !== value) throw Error("Wrong search query");
     if (!host.textContent.includes("Bình") || host.textContent.includes("An") !== !value) {

@@ -24,37 +24,56 @@ const mocks = {
   `,
 };
 
-const [bundle] = await build({
-  root,
-  configFile: false,
-  define: { "process.env.NODE_ENV": JSON.stringify("production") },
-  logLevel: "error",
-  resolve: { alias: { "@": join(root, "src") }, dedupe: ["react", "react-dom", "react-router-dom"] },
-  plugins: [{
-    name: "synthetic-contacts",
-    enforce: "pre",
-    resolveId(id) {
-      const key = id.replace(normalizePath(join(root, "src")), "@");
-      if (Object.hasOwn(mocks, key)) return "\0" + key;
-    },
-    load(id) { if (id.startsWith("\0")) return mocks[id.slice(1)]; },
-  }],
-  build: {
-    write: false,
-    lib: { entry: join(import.meta.dirname, "fixture.jsx"), name: "fixture", formats: ["iife"] },
+// Negative control: the real page with only its explicit label removed, so the
+// computed name falls back to the placeholder.
+const label = 'aria-label="Tìm liên hệ theo tên hoặc số điện thoại"';
+const removeLabel = {
+  name: "remove-contact-search-label",
+  enforce: "pre",
+  transform(code, id) {
+    if (!normalizePath(id).endsWith("/src/pages/ContactsPage.tsx")) return;
+    assert.ok(code.includes(label), "explicit label not found in ContactsPage.tsx");
+    return code.replace(label, "");
   },
-});
+};
 
-const dir = mkdtempSync(join(tmpdir(), "contact-search-"));
-try {
-  writeFileSync(join(dir, "fixture.js"), bundle.output[0].code);
-  const html = join(dir, "index.html");
-  writeFileSync(html, '<meta charset="utf-8"><div id="root"></div><script src="fixture.js"></script>');
-  const result = execFileSync(process.env.CHROME || "chromium", [
-    "--headless", "--disable-background-networking", "--user-data-dir=" + dir,
-    "--virtual-time-budget=5000", "--dump-dom", pathToFileURL(html).href,
-  ], { encoding: "utf8" });
-  assert.equal(result.match(/data-result="([^"]+)"/)?.[1], "passed");
-} finally {
-  rmSync(dir, { recursive: true, force: true });
+async function run(extraPlugins = []) {
+  const [bundle] = await build({
+    root,
+    configFile: false,
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    logLevel: "error",
+    resolve: { alias: { "@": join(root, "src") }, dedupe: ["react", "react-dom", "react-router-dom"] },
+    plugins: [{
+      name: "synthetic-contacts",
+      enforce: "pre",
+      resolveId(id) {
+        const key = normalizePath(id).replace(normalizePath(join(root, "src")), "@");
+        if (Object.hasOwn(mocks, key)) return "\0" + key;
+      },
+      load(id) { if (id.startsWith("\0")) return mocks[id.slice(1)]; },
+    }, ...extraPlugins],
+    build: {
+      write: false,
+      lib: { entry: join(import.meta.dirname, "fixture.jsx"), name: "fixture", formats: ["iife"] },
+    },
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), "contact-search-"));
+  try {
+    writeFileSync(join(dir, "fixture.js"), bundle.output[0].code);
+    const html = join(dir, "index.html");
+    writeFileSync(html, '<meta charset="utf-8"><div id="root"></div><script src="fixture.js"></script>');
+    const result = execFileSync(process.env.CHROME || "chromium", [
+      "--headless", "--disable-background-networking", "--user-data-dir=" + dir,
+      "--enable-blink-features=ComputedAccessibilityInfo",
+      "--virtual-time-budget=5000", "--dump-dom", pathToFileURL(html).href,
+    ], { encoding: "utf8" });
+    return result.match(/data-result="([^"]+)"/)?.[1];
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
+
+assert.equal(await run(), "passed");
+assert.equal(await run([removeLabel]), "Wrong accessible name: Tìm kiếm tên, số điện thoại...");

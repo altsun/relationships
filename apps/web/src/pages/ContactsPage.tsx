@@ -77,6 +77,7 @@ export default function ContactsPage() {
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
         <Input
           type="text"
+          aria-label="Tìm liên hệ theo tên hoặc số điện thoại"
           placeholder="Tìm kiếm tên, số điện thoại..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}

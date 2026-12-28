@@ -1,0 +1,38 @@
+name: One-time PR 140 keyboard witness
+on:
+  push:
+    branches: ['mana/rel140-keyboard-witness-f89f184']
+permissions:
+  contents: read
+concurrency:
+  group: pr140-keyboard-witness-f89f184
+  cancel-in-progress: false
+jobs:
+  keyboard:
+    if: github.repository == 'altsun/relationships' && github.event_name == 'push' && github.ref == 'refs/heads/mana/rel140-keyboard-witness-f89f184' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          path: trusted
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.10.12'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: altsun/relationships
+          ref: 'f89f184ade5087cb22de29cb03a551f8fe3260f0'
+          path: candidate
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify and execute exact isolated synthetic keyboard witness
+        shell: bash
+        run: bash trusted/verification/pr140-hosted-keyboard/run.sh "$GITHUB_WORKSPACE/trusted" "$GITHUB_WORKSPACE/candidate"

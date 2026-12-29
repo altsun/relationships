@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import type { Contact, Category } from "@/types";
+import { isCategorySelected } from "./categorySelectionState";
 
 const PRESET_COLORS = [
   "#3b82f6", "#ef4444", "#10b981", "#f59e0b",
@@ -129,10 +130,10 @@ function CategorySelect({
       {categories.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {categories.map((cat) => {
-            const active = selected.includes(cat.id);
+            const active = isCategorySelected(selected, cat.id);
             return (
               <button
-                key={cat.id} type="button" onClick={() => toggle(cat.id)}
+                key={cat.id} type="button" aria-pressed={active} onClick={() => toggle(cat.id)}
                 className={`rounded-full leading-[0] outline-2 outline-offset-2 transition-all ${active ? "opacity-100 scale-105" : "opacity-50 hover:opacity-80"}`}
                 style={{ outlineColor: active ? cat.color : "transparent" }}
               >

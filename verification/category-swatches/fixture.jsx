@@ -19,6 +19,8 @@ function check(selected) {
     const button = buttons[index];
     if (button.computedRole !== "button" || button.computedName !== name) throw Error("Wrong name " + hex);
     if (button.style.backgroundColor !== "rgb(" + rgb(hex) + ")") throw Error("Wrong color " + hex);
+    const expectedBorder = hex === selected ? "rgb(30, 64, 175)" : "transparent";
+    if (button.style.borderColor !== expectedBorder) throw Error("Wrong border " + hex);
     if (button.getAttribute("aria-pressed") !== String(hex === selected)) throw Error("Wrong pressed " + hex);
   });
   return buttons;
@@ -37,6 +39,16 @@ async function run() {
   buttons[1].click();
   await settle();
   check("#ef4444");
+
+  buttons[1].style.borderColor = "transparent";
+  try {
+    check("#ef4444");
+    throw Error("Accepted stale border");
+  } catch (error) {
+    if (error.message !== "Wrong border #ef4444") throw error;
+  } finally {
+    buttons[1].style.borderColor = "#1e40af";
+  }
 
   buttons[0].setAttribute("aria-pressed", "true");
   try {

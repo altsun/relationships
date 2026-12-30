@@ -23,10 +23,10 @@ importers:
         version: 3.41.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@clerk/hono':
         specifier: 1.0.9
-        version: 1.0.9(hono@5.0.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.0.9(hono@5.0.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@hono/node-server':
         specifier: ^2.2.0
-        version: 2.2.0(hono@5.0.5)
+        version: 2.2.0(hono@5.0.6)
       '@neondatabase/serverless':
         specifier: ^1.2.2
         version: 1.2.2
@@ -37,8 +37,8 @@ importers:
         specifier: ^0.45.2
         version: 0.45.4(@electric-sql/pglite@0.6.4)(@neondatabase/serverless@1.2.2)
       hono:
-        specifier: ^5.0.5
-        version: 5.0.5
+        specifier: ^5.0.6
+        version: 5.0.6
       ws:
         specifier: ^8.23.4
         version: 8.23.4
@@ -1300,8 +1300,8 @@ packages:
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
 
-  hono@5.0.5:
-    resolution: {integrity: sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw==}
+  hono@5.0.6:
+    resolution: {integrity: sha512-1mYlei4WmYX7vg/+hN1Ok4MLmC2U6quQBOG4xBfwVIuAzmfWMckdF8N7oNqRNZrsGLF7iuhMvvxt660gf/C5SQ==}
     engines: {node: '>=22.12.0'}
 
   human-signals@2.1.0:
@@ -2193,11 +2193,11 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
       tslib: 2.8.1
 
-  '@clerk/hono@1.0.9(hono@5.0.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@clerk/hono@1.0.9(hono@5.0.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@clerk/backend': 3.41.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@clerk/shared': 4.55.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      hono: 5.0.5
+      hono: 5.0.6
     transitivePeerDependencies:
       - react
       - react-dom
@@ -2352,9 +2352,9 @@ snapshots:
 
   '@fontsource-variable/geist@6.0.0': {}
 
-  '@hono/node-server@2.2.0(hono@5.0.5)':
+  '@hono/node-server@2.2.0(hono@5.0.6)':
     dependencies:
-      hono: 5.0.5
+      hono: 5.0.6
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
@@ -2898,7 +2898,7 @@ snapshots:
 
   graceful-fs@4.2.11: {}
 
-  hono@5.0.5: {}
+  hono@5.0.6: {}
 
   human-signals@2.1.0: {}
 

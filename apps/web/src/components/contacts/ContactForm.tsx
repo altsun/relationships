@@ -1,3 +1,4 @@
+import { hobbyRemoveButtonProps, withoutHobbyAt } from "./hobbyTags";
 import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@clerk/clerk-react";
 import { CategoryBadge } from "@/components/CategoryBadge";
@@ -35,7 +36,7 @@ function TagInput({ tags, onChange, placeholder }: { tags: string[]; onChange: (
     setInput("");
   };
 
-  const removeTag = (index: number) => onChange(tags.filter((_, i) => i !== index));
+  const removeTag = (index: number) => onChange(withoutHobbyAt(tags, index));
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTag(input); }
@@ -50,7 +51,7 @@ function TagInput({ tags, onChange, placeholder }: { tags: string[]; onChange: (
       {tags.map((tag, i) => (
         <span key={i} className="inline-flex items-center gap-1 px-2 py-0.5 bg-muted rounded text-sm">
           {tag}
-          <button type="button" onClick={() => removeTag(i)} className="text-muted-foreground hover:text-foreground leading-none">×</button>
+          <button {...hobbyRemoveButtonProps(tag)} onClick={() => removeTag(i)} className="text-muted-foreground hover:text-foreground leading-none">×</button>
         </span>
       ))}
       <input

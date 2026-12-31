@@ -11,7 +11,7 @@
   "dependencies": {
     "@base-ui/react": "^1.10.0",
     "@clerk/clerk-react": "^5.61.6",
-    "@fontsource-variable/geist": "^6.0.0",
+    "@fontsource-variable/geist": "^6.0.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "1.96.0",

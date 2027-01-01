@@ -36,6 +36,7 @@ export default function ContactCard({ contact, onArchive }: Props) {
             variant="ghost"
             size="icon-sm"
             onClick={() => onArchive(contact.id)}
+            aria-label={`Lưu trữ ${contact.fullName}`}
             title="Lưu trữ"
             className="text-muted-foreground"
           >

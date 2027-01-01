@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "repository": "altsun/relationships",
+  "required_jobs": [
+    {"workflow_path": ".github/workflows/checks.yml", "name": "verify"}
+  ],
+  "test_commands": [
+    "python3 verification/osv-report/check.py",
+    "npm install --global pnpm@11.25.0",
+    "pnpm install --frozen-lockfile",
+    "node verification/dependabot/check.mjs --installed",
+    "pnpm --filter api exec node --import tsx --test 'test/*.test.cjs'",
+    "pnpm build:api",
+    "pnpm build:web"
+  ],
+  "coverage": null,
+  "notes": "Preserves authentication/authorization tests, migration safety and database verification. No production database is used by CI or this gate."
+}

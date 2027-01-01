@@ -25,10 +25,14 @@ Run the local partial check from a checkout:
 python .github/merge-gate/check.py --repo-root .
 ```
 
-The local invocation without a canonical profile verifies the pin and local
-profile presence only. Full subscription, required-job and workflow-digest
-verification is performed with the canonical Agent Ops profile at the pinned
-commit.
+The local invocation without a canonical profile validates the local profile
+schema version, repository and non-empty inventory, the bridge's full-SHA
+reusable-workflow pin and matching `policy-revision`, the resolved `head-sha`
+wiring, and the `workflow_run.workflows` list shape. It reports
+`"canonical_profile_sha256": null` and does not verify canonical
+required-workflow subscription, required-job coverage or the workflow file
+digest. Those checks require the canonical Agent Ops profile at the pinned
+commit. See [VERIFICATION.md](VERIFICATION.md) for the exact scope of each mode.
 
 The gate is workflow-ready, not a claim that live GitHub rulesets have been
 activated. Native ruleset activation is a separate owner-approved change. If

@@ -1,0 +1,22 @@
+name: native-acceptance-skipped-check-20270102
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions: {}
+jobs:
+  delay:
+    runs-on: ubuntu-latest
+    outputs:
+      flag: ${{ steps.o.outputs.flag }}
+    steps:
+      - id: o
+        run: |
+          sleep 720
+          echo "flag=never" >> "$GITHUB_OUTPUT"
+  quality-gate:
+    name: agent-ops / quality-gate
+    needs: delay
+    if: needs.delay.outputs.flag == 'run'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'must be skipped'

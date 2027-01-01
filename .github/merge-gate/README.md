@@ -3,7 +3,7 @@
 This repository uses the canonical Agent Ops fail-closed merge gate:
 
 - reusable workflow:
-  `altsun/agent-ops/.github/workflows/merge-gate.yml@7851d84ca50e9a00c44d6b78b60d619a58ed0b5b`
+  `altsun/agent-ops/.github/workflows/merge-gate.yml@25893dba9c1b96b43274e85026f6cef52ae2fbec`
 - bridge: `.github/workflows/merge-gate-trigger.yml`
 - local inventory: `.github/merge-gate/profile.v1.json`
 - offline integrity check: `.github/merge-gate/check.py`
@@ -12,6 +12,12 @@ The canonical check is `agent-ops / quality-gate`. It is published for the
 exact pull-request HEAD after GitHub-observed evidence is evaluated. The
 mandatory workflow is `Relationships checks`, job `verify`; advisory scanners
 cannot satisfy it.
+
+The public bridge triggers on completion of the required workflow and on
+trusted review-attestation comment changes. GitHub's default public Actions
+policy rejects `pull_request_target` at startup, so immediate PR-open or
+draft/readiness lifecycle evaluation is not claimed unless the owner separately
+approves that Actions event policy.
 
 Run the local partial check from a checkout:
 

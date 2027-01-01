@@ -1,0 +1,16 @@
+name: native-acceptance-provenance-probe
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions: {}
+jobs:
+  delay:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 300
+  quality-gate:
+    name: agent-ops / quality-gate
+    needs: delay
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'controlled same-name success check (provenance probe)'

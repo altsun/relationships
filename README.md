@@ -1,5 +1,9 @@
 # Relationship Manager
 
+[![GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/altsun)
+
+[Support this project on GitHub Sponsors](https://github.com/sponsors/altsun)
+
 A privacy-focused personal CRM — track relationships, birthdays, categories, and notes. Source code and a hosted instance's private contact data are separate. Self-hosting requires your own authentication and database configuration.
 
 ## Stack

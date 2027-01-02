@@ -27,7 +27,7 @@
     "@electric-sql/pglite": "0.6.4",
     "@types/node": "^22.20.8",
     "drizzle-kit": "^0.31.11",
-    "tsx": "^4.23.16",
+    "tsx": "^4.23.18",
     "typescript": "^7.0.2"
   }
 }

@@ -34,7 +34,13 @@ required-workflow subscription, required-job coverage or the workflow file
 digest. Those checks require the canonical Agent Ops profile at the pinned
 commit. See [VERIFICATION.md](VERIFICATION.md) for the exact scope of each mode.
 
-The gate is workflow-ready, not a claim that live GitHub rulesets have been
-activated. Native ruleset activation is a separate owner-approved change. If
-the bridge or pin must be rolled back, use a normal pull request and follow the
-Agent Ops rollback runbook; never force-push or bypass required checks.
+The gate is natively enforced on `main` by the additive ruleset
+`agent-ops-quality-gate-relationships`. It requires the
+`agent-ops / quality-gate` check from GitHub Actions integration `15368`,
+enforces strict required status checks, targets only `refs/heads/main`, and has
+no bypass actors. The existing baseline ruleset is preserved unchanged; see
+[NATIVE-ENFORCEMENT.md](NATIVE-ENFORCEMENT.md). The gate remains fail-closed
+and is never disabled to work around a CI failure.
+
+If the bridge or pin must be rolled back, use a normal pull request and follow
+the Agent Ops rollback runbook; never force-push or bypass required checks.
